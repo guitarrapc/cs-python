@@ -275,7 +275,12 @@ public class PythonTests : PythonTestBase
         {
             var p = NewPy(new PythonConfig { FileSystem = PythonFileSystem.HostDirectory(root), StdlibDir = "/" });
             Assert.Equal("'visible'", EvalRepr(p, "open('/ok.txt').read()"));
-            Assert.Contains("FileNotFoundError", PyTry(p, $"open({PyString(outside)}).read()"));
+            // The host's file, by the path the guest would use on the whole host file system and,
+            // on Windows, by the host's own spelling too, which the sandbox refuses as a name.
+            Assert.Contains("FileNotFoundError", PyTry(p, $"open({PyString(PythonFileSystem.GuestPath(outside))}).read()"));
+            string direct = PyTry(p, $"open({PyString(outside)}).read()");
+            Assert.True(direct.Contains("FileNotFoundError") || direct.Contains("PermissionError"), direct);
+            Assert.DoesNotContain("classified", direct);
             MustEval(p, "open('/new.txt', 'w').write('hello')");
             Assert.Equal("hello", File.ReadAllText(Path.Combine(root, "new.txt")));
         }
@@ -294,19 +299,13 @@ public class PythonTests : PythonTestBase
         try
         {
             File.WriteAllText(Path.Combine(dir, "data.txt"), "from-host");
-            var p = NewPy(new PythonConfig { FileSystem = PythonFileSystem.Host(), StdlibDir = HostGuestPath(PythonFileSystem.ExtractStdlib()) });
-            Assert.Equal("'from-host'", EvalRepr(p, $"open({PyString(HostGuestPath(Path.Combine(dir, "data.txt")))}).read()"));
+            var p = NewPy(new PythonConfig { FileSystem = PythonFileSystem.Host(), StdlibDir = PythonFileSystem.GuestPath(PythonFileSystem.ExtractStdlib()) });
+            Assert.Equal("'from-host'", EvalRepr(p, $"open({PyString(PythonFileSystem.GuestPath(Path.Combine(dir, "data.txt")))}).read()"));
         }
         finally
         {
             Directory.Delete(dir, true);
         }
-    }
-
-    internal static string HostGuestPath(string hostPath)
-    {
-        string full = Path.GetFullPath(hostPath);
-        return "/" + full[(Path.GetPathRoot(full) ?? "").Length..].Replace(Path.DirectorySeparatorChar, '/');
     }
 
     [Fact]

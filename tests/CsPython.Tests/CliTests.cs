@@ -85,7 +85,7 @@ public class CliTests
             var (code, output, error) = Run("", path, "3", "4", "5");
             Assert.True(code == 0, error);
             Assert.Contains("name __main__", output);
-            Assert.Contains("argv ['" + PythonTests.HostGuestPath(path) + "', '3', '4', '5']", output);
+            Assert.Contains("argv ['" + PythonFileSystem.GuestPath(path) + "', '3', '4', '5']", output);
             Assert.Contains("total 12", output);
         }
         finally
@@ -105,7 +105,7 @@ public class CliTests
             Assert.Equal(1, code);
             Assert.Contains("RuntimeError: oops", error);
             // The traceback names the script file.
-            Assert.Contains(PythonTests.HostGuestPath(path), error);
+            Assert.Contains(PythonFileSystem.GuestPath(path), error);
         }
         finally
         {

@@ -29,8 +29,12 @@ public abstract class PythonTestBase : IDisposable
         {
             foreach (var p in _instances) p.Dispose();
         }
+        Cleanup();
         GC.SuppressFinalize(this);
     }
+
+    /// <summary>What a test class removes after its instances are disposed.</summary>
+    protected virtual void Cleanup() { }
 
     /// <summary>Evaluates, failing on a Python exception.</summary>
     protected static PythonResult MustEval(Python p, string src)

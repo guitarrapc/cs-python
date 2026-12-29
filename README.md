@@ -279,8 +279,15 @@ To give the interpreter files of your own, build the filesystem first:
 `PythonFileSystem.NewStdlibMemory()` returns the default in-memory filesystem
 to add to (`AddFile`, `AddDirectory`), `PythonFileSystem.Host()` is the host
 filesystem (how the command runs) and `PythonFileSystem.HostDirectory(dir)`
-the host filesystem scoped to one directory. With a host backend, point
-`StdlibDir` at the directory `PythonFileSystem.ExtractStdlib()` returns.
+the host filesystem scoped to one directory. With `Host()`, point `StdlibDir`
+at the directory `PythonFileSystem.ExtractStdlib()` returns, as the guest
+names it: `PythonFileSystem.GuestPath(PythonFileSystem.ExtractStdlib())`.
+
+A guest's paths are POSIX paths on every host. On Windows, `Host()` gives the
+guest one directory per drive, named by its letter: `C:\Users\me\data.txt` is
+`/c/Users/me/data.txt` to Python, and `GuestPath` makes that conversion. The
+command does it for the script it is given; paths inside a script are the
+guest's.
 
 ### Interrupt a long-running evaluation
 

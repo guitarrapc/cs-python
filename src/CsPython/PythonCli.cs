@@ -21,19 +21,11 @@ public static class PythonCli
     public static PythonConfig HostConfig() => new()
     {
         FileSystem = PythonFileSystem.Host(),
-        StdlibDir = GuestPath(PythonFileSystem.ExtractStdlib()),
+        StdlibDir = PythonFileSystem.GuestPath(PythonFileSystem.ExtractStdlib()),
         Dial = (_, _, _, _) => true,
         Resolve = _ => true,
         Exec = (_, _) => true,
     };
-
-    /// <summary>The path of a host file inside <see cref="PythonFileSystem.Host"/>: from the root, with forward slashes.</summary>
-    private static string GuestPath(string hostPath)
-    {
-        string full = Path.GetFullPath(hostPath);
-        string root = Path.GetPathRoot(full) ?? "";
-        return "/" + full[root.Length..].Replace(Path.DirectorySeparatorChar, '/');
-    }
 
     /// <summary>
     /// Runs a python-style invocation and returns the process exit code, by CPython's
@@ -68,7 +60,7 @@ public static class PythonCli
                 Write(stderr, $"python: can't open file \"{full}\": [Errno 2] No such file or directory\n");
                 return 2;
             }
-            inv = inv with { File = GuestPath(full) };
+            inv = inv with { File = PythonFileSystem.GuestPath(full) };
         }
 
         Python python;
