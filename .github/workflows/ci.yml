@@ -36,7 +36,9 @@ jobs:
       - name: Publish the command with NativeAOT and run it
         run: |
           dotnet publish src/CsPython.Cli -c Release -r linux-x64 -p:PublishAot=true -o artifacts/cspython
-          artifacts/cspython/cspython -c 'import sys, json; print(json.dumps({"version": sys.version.split()[0]}))' | tee /dev/stderr | grep -q '"3.14.6"'
+          out=$(artifacts/cspython/cspython -c 'import sys, json; print(json.dumps({"version": sys.version.split()[0]}))')
+          echo "$out"
+          echo "$out" | grep -q '"3.14.6"'
 
   # The same on the other platforms: linux-arm64, macOS (arm64) and Windows (x64).
   platforms:
@@ -73,4 +75,6 @@ jobs:
           RID: ${{ matrix.rid }}
         run: |
           dotnet publish src/CsPython.Cli -c Release -r "$RID" -p:PublishAot=true -o artifacts/cspython
-          artifacts/cspython/cspython -c 'import sys, json; print(json.dumps({"version": sys.version.split()[0]}))' | tee /dev/stderr | grep -q '"3.14.6"'
+          out=$(artifacts/cspython/cspython -c 'import sys, json; print(json.dumps({"version": sys.version.split()[0]}))')
+          echo "$out"
+          echo "$out" | grep -q '"3.14.6"'

@@ -120,8 +120,9 @@ cancellation.
 The command front-end currently supports `-c` and script-file execution.
 Interactive REPL mode and `python -m` are not implemented yet.
 
-It has been built and tested on Linux x64 only. No NuGet package is published
-yet.
+CI builds it, runs the tests and runs the NativeAOT command on Linux (x64 and
+arm64), macOS (arm64) and Windows (x64). The tests that start a host process
+are skipped on Windows. No NuGet package is published yet.
 
 ### CPython's own test suite
 
