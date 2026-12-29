@@ -160,7 +160,7 @@ public class CliTests
             Assert.Equal("__main__ ['a', 'b'] True", output.Trim());
 
             // The program starts in the command's directory: relative paths are the host's.
-            (code, output, error) = Run("", "-c", "import os; print(open('data.txt').read(), os.path.basename(os.getcwd()) == os.path.basename(r'" + dir + "'))");
+            (code, output, error) = Run("", "-c", "import os; print(open('data.txt').read(), os.path.basename(os.getcwd()) == '" + Path.GetFileName(dir) + "')");
             Assert.True(code == 0, error);
             Assert.Equal("relative True", output.Trim());
         }
