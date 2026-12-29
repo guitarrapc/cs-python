@@ -127,7 +127,28 @@ yet.
 `scripts/cpython-tests.sh` runs CPython 3.14.6's regression tests (`Lib/test`)
 on the translated interpreter, each test file in a process of its own:
 
-The first full run is in progress; its figures will be recorded here.
+| Result | Test files |
+|---|---:|
+| success | 408 |
+| failure | 15 |
+| no tests ran (Windows only, needs the network, ...) | 8 |
+| timeout (600 s) | 2 |
+| trap | 1 |
+| **total** | **434** |
+
+29,977 tests ran and 3,213 were skipped (NativeAOT, Linux x64, wasm2cs
+`v0.23.2`).
+
+- **Failures**: `test_ensurepip` and `test_venv` (`ensurepip` is left out of
+  the archive), `test_frozen` (a frozen test module is missing),
+  `test_sysconfig` (the script stands in for the build's configuration
+  module), and `test_doctest`, `test_importlib`, `test_inspect`,
+  `test_pathlib`, `test_platform`, `test_posix`, `test_posixpath`,
+  `test_pydoc`, `test_rlcompleter`, `test_shutil` and `test_sys`, with 1 to 10
+  failing tests each, not yet looked into.
+- **Timeouts**: `test_io` and `test_os`. Not yet looked into.
+- **Trap**: `test_capi` ends in a wasm trap (`unreachable`). Not yet looked
+  into.
 
 This build has no threads, `zlib`, `ssl`, `sqlite3`, `ctypes`, `bz2` or
 `lzma` (python-wasm does not link them), which is most of what is skipped.

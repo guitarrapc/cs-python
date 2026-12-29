@@ -79,7 +79,10 @@ mkdir -p "$out"
 if [ $# -gt 0 ]; then
 	printf '%s\n' "$@" > "$work/tests.txt"
 else
-	(cd "$lib/test" && ls -d test_*) | sed 's/\.py$//' | LC_ALL=C sort -u > "$work/tests.txt"
+	# A test is a test_*.py file or a test_* package; other test_* entries are the tests' data.
+	(cd "$lib/test" && for e in test_*; do
+		if [ -d "$e" ]; then echo "$e"; else case "$e" in *.py) echo "${e%.py}" ;; esac; fi
+	done) | LC_ALL=C sort -u > "$work/tests.txt"
 fi
 
 # one TEST: the test file in a process and a temporary directory of its own.
