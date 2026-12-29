@@ -20,7 +20,6 @@
   <ItemGroup>
     <ProjectReference Include="../CsPython/CsPython.csproj" />
   </ItemGroup>
-  <Import Project="../../external/pythonwasm2cs/external/wasm2cs/src/Wasm2Cs.Runtime/Wasm2Cs.Runtime.Aot.targets" Condition="'$(PublishAot)' == 'true'" />
   <Target Name="RenameNativeBinary" AfterTargets="Publish" Condition="'$(PublishAot)' == 'true'">
     <Move SourceFiles="$(PublishDir)$(AssemblyName)$(NativeBinaryExt)" DestinationFiles="$(PublishDir)cspython$(NativeBinaryExt)" />
     <Move SourceFiles="$(PublishDir)$(AssemblyName)$(NativeBinaryExt).dbg" DestinationFiles="$(PublishDir)cspython$(NativeBinaryExt).dbg" Condition="Exists('$(PublishDir)$(AssemblyName)$(NativeBinaryExt).dbg')" />

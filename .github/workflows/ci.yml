@@ -20,11 +20,6 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      # pythonwasm2cs (the translated interpreter and its standard library), and wasm2cs inside it.
-      # Its own CI verifies the build provenance of what it translates and that the committed code
-      # is what the translation gives.
-      - name: Fetch pythonwasm2cs and wasm2cs (submodules)
-        run: git submodule update --init --recursive --depth 1
       - uses: actions/setup-dotnet@v6.1.0
         with:
           dotnet-version: "11.0.x"
@@ -61,8 +56,6 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - name: Fetch pythonwasm2cs and wasm2cs (submodules)
-        run: git submodule update --init --recursive --depth 1
       - uses: actions/setup-dotnet@v6.1.0
         with:
           dotnet-version: "11.0.x"

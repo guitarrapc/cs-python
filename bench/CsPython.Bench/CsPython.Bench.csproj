@@ -12,5 +12,4 @@
   <ItemGroup>
     <ProjectReference Include="../../src/CsPython/CsPython.csproj" />
   </ItemGroup>
-  <Import Project="../../external/pythonwasm2cs/external/wasm2cs/src/Wasm2Cs.Runtime/Wasm2Cs.Runtime.Aot.targets" Condition="'$(PublishAot)' == 'true'" />
 </Project>

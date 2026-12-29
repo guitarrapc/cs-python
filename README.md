@@ -107,8 +107,9 @@ policy before the guest reaches host resources.
 The checked-in upstream artifacts currently track
 [`goccy/python-wasm`](https://github.com/goccy/python-wasm) `v0.3.0`, which
 builds CPython 3.14.6 with the wasmify `v0.6.17` toolchain, translated by
-wasm2cs `v0.23.2` (the `external/pythonwasm2cs` submodule). `python.wasm` translates without a change to wasm2cs or to
-the module.
+wasm2cs `v0.23.2`: the NuGet package
+[`PythonWasm2Cs`](https://www.nuget.org/packages/PythonWasm2Cs) `0.1.0`.
+`python.wasm` translates without a change to wasm2cs or to the module.
 
 The main API supports expression / statement evaluation with persistent
 `__main__` globals per instance, running script files, standard-library
@@ -160,11 +161,11 @@ WASI build's is not known yet.
 
 ## Installation
 
-No package is published yet. Reference the project from source, with its
-submodules (pythonwasm2cs, and wasm2cs inside it):
+cs-python itself is not a package yet. Reference the project from source; the
+translated interpreter comes with it as the `PythonWasm2Cs` package:
 
 ```sh
-git clone --recurse-submodules https://github.com/guitarrapc/cs-python
+git clone https://github.com/guitarrapc/cs-python
 ```
 
 ```xml
@@ -348,12 +349,24 @@ with networking and subprocesses allowed.
 ## Verifying provenance
 
 The translated interpreter and the embedded standard library come from release
-artifacts of `goccy/python-wasm`, by way of pythonwasm2cs. You can verify that
-the files in the submodule came from the trusted upstream release workflow
-without a GitHub access token:
+artifacts of `goccy/python-wasm`, by way of the `PythonWasm2Cs` package that
+[pythonwasm2cs](https://github.com/guitarrapc/pythonwasm2cs) publishes. Each
+step of that chain can be checked without a GitHub access token.
+
+The package, as pythonwasm2cs's release workflow built it at the tag:
 
 ```sh
-cd external/pythonwasm2cs
+gh release download v0.1.0 -R guitarrapc/pythonwasm2cs -p 'PythonWasm2Cs.*.nupkg'
+gh attestation verify PythonWasm2Cs.0.1.0.nupkg -R guitarrapc/pythonwasm2cs \
+  --signer-workflow guitarrapc/pythonwasm2cs/.github/workflows/ci.yml --source-ref refs/tags/v0.1.0
+```
+
+nuget.org adds its repository signature to the package it serves, which
+changes the file, so the attestation is of the GitHub release's copy.
+
+What went into it, in a clone of pythonwasm2cs at that tag:
+
+```sh
 scripts/verify-attestation.sh   # needs curl, jq and gh
 scripts/gen-python.sh           # download, check the pinned digests, translate
 scripts/verify-generated.sh     # the generated code matches pythonwasm2cs.sha256
@@ -368,8 +381,8 @@ git status --short              # nothing: the committed code is what the transl
   `external/wasm2cs` submodule pins.
 - `verify-generated.sh` checks every generated file against the manifest.
 
-pythonwasm2cs's CI runs all of these on every push and pull request; this
-repository pins one of its commits.
+pythonwasm2cs's CI runs all of these before it packs, on every push, pull
+request and release tag.
 
 ## Resource footprint
 
@@ -410,8 +423,8 @@ interpreter's methods; ReadyToRun or NativeAOT removes that.
 
 - **How the interpreter is referenced.** go-python requires
   [pythonwasm2go](https://github.com/goccy/pythonwasm2go) as a Go module.
-  [pythonwasm2cs](https://github.com/guitarrapc/pythonwasm2cs) is not a NuGet
-  package yet, so it is a submodule here. It also carries the standard library
+  [pythonwasm2cs](https://github.com/guitarrapc/pythonwasm2cs) is the NuGet
+  package `PythonWasm2Cs` in the same way. It also carries the standard library
   archive, which go-python keeps in its own repository.
 - **The bridge is written by hand.** go-python vendors the Go bridge that
   wasmify generates (`python_wasm2go.go`). wasmify has no C# generator, so
@@ -445,7 +458,6 @@ interpreter's methods; ReadyToRun or NativeAOT removes that.
 | `tests/CsPython.Tests` | the tests, ported from go-python's, and this page's examples |
 | `bench/CsPython.Bench` | the timings above |
 | `scripts` | running CPython's test suite |
-| `external/pythonwasm2cs` | CPython translated to C# and its standard library, with wasm2cs inside it |
 
 ## License
 

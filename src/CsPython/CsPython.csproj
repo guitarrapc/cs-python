@@ -5,7 +5,9 @@
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../external/pythonwasm2cs/src/PythonWasm2Cs/PythonWasm2Cs.csproj" />
+    <!-- CPython translated to C#, its standard library, and the wasm2cs runtime and WASI
+         implementation it runs on (https://github.com/guitarrapc/pythonwasm2cs). -->
+    <PackageReference Include="PythonWasm2Cs" Version="0.1.0" />
     <InternalsVisibleTo Include="CsPython.Tests" />
   </ItemGroup>
 </Project>
