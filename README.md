@@ -6,7 +6,8 @@
 library, no Python install, one binary with NativeAOT.**
 
 `cs-python` runs CPython compiled to WebAssembly and translated to C# by
-[wasm2cs](https://github.com/guitarrapc/wasm2cs). It gives .NET programs a
+[wasm2cs](https://github.com/guitarrapc/wasm2cs), kept in
+[pythonwasm2cs](https://github.com/guitarrapc/pythonwasm2cs). It gives .NET programs a
 real CPython runtime with an embedded standard library, without P/Invoke,
 without a native Python installation, and without shipping a wasm runtime.
 
@@ -52,28 +53,28 @@ policy before the guest reaches host resources.
 
 - **Pure C#, no native library, no wasm runtime.** CPython is compiled to
   WebAssembly and then translated to C# by
-  [wasm2cs](https://github.com/guitarrapc/wasm2cs)
-  (`src/PythonWasm2Cs/Generated`, committed). Applications reference a project
-  and build with the .NET SDK; ReadyToRun or NativeAOT compiles the interpreter
-  ahead of time.
-- **Real CPython with an embedded standard library.** `stdlib.zip` contains a
-  trimmed CPython `Lib/` tree and is a resource of the `CsPython` assembly. A
-  default `PythonConfig` serves it from a private in-memory filesystem, so a
-  library embedding never touches the host disk.
+  [wasm2cs](https://github.com/guitarrapc/wasm2cs), in
+  [`guitarrapc/pythonwasm2cs`](https://github.com/guitarrapc/pythonwasm2cs).
+  Applications reference a project and build with the .NET SDK; ReadyToRun or
+  NativeAOT compiles the interpreter ahead of time.
+- **Real CPython with an embedded standard library.** pythonwasm2cs carries a
+  trimmed CPython `Lib/` tree as a resource of its assembly. A default
+  `PythonConfig` serves it from a private in-memory filesystem, so a library
+  embedding never touches the host disk.
 - **A typed C# <-> Python bridge.** Values cross the boundary typed, following
   Python's own data model: immutable built-ins by value, every other object as
   an identity-preserving handle. Call Python functions and methods from C# with
   positional and keyword arguments; expose C# functions to Python as ordinary
   builtin functions. Nothing is stringified in transit.
-- **Reproducible from upstream.** The interpreter is translated from
+- **Reproducible from upstream.** pythonwasm2cs translates
   [`goccy/python-wasm`](https://github.com/goccy/python-wasm)'s `python.wasm`
-  by one script, and the translation is deterministic: CI generates it again
-  and requires the committed code, byte for byte.
+  by one script, and the translation is deterministic: its CI generates the
+  code again and requires the committed code, byte for byte.
 - **End-to-end provenance.** `python.wasm` and the standard library archive are
   protected by
   [GitHub artifact attestations](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations).
-  `scripts/verify-attestation.sh` checks the signed release provenance of both,
-  and CI runs it before translating and testing.
+  pythonwasm2cs's `scripts/verify-attestation.sh` checks the signed release
+  provenance of both, and its CI runs it before translating and testing.
 - **Isolated multi-instance API.** Each `Python` owns its own module instance,
   linear memory, WASI host, and CPython runtime. Instances run concurrently
   with independent globals and filesystem state.
@@ -106,7 +107,7 @@ policy before the guest reaches host resources.
 The checked-in upstream artifacts currently track
 [`goccy/python-wasm`](https://github.com/goccy/python-wasm) `v0.3.0`, which
 builds CPython 3.14.6 with the wasmify `v0.6.17` toolchain, translated by
-wasm2cs `v0.23.2`. `python.wasm` translates without a change to wasm2cs or to
+wasm2cs `v0.23.2` (the `external/pythonwasm2cs` submodule). `python.wasm` translates without a change to wasm2cs or to
 the module.
 
 The main API supports expression / statement evaluation with persistent
@@ -158,8 +159,8 @@ WASI build's is not known yet.
 
 ## Installation
 
-No package is published yet. Reference the project from source, with the
-wasm2cs submodule:
+No package is published yet. Reference the project from source, with its
+submodules (pythonwasm2cs, and wasm2cs inside it):
 
 ```sh
 git clone --recurse-submodules https://github.com/guitarrapc/cs-python
@@ -339,27 +340,28 @@ with networking and subprocesses allowed.
 ## Verifying provenance
 
 The translated interpreter and the embedded standard library come from release
-artifacts of `goccy/python-wasm`. You can verify that the local files came
-from the trusted upstream release workflow without a GitHub access token:
+artifacts of `goccy/python-wasm`, by way of pythonwasm2cs. You can verify that
+the files in the submodule came from the trusted upstream release workflow
+without a GitHub access token:
 
 ```sh
+cd external/pythonwasm2cs
 scripts/verify-attestation.sh   # needs curl, jq and gh
 scripts/gen-python.sh           # download, check the pinned digests, translate
 scripts/verify-generated.sh     # the generated code matches pythonwasm2cs.sha256
+git status --short              # nothing: the committed code is what the translation gives
 ```
 
 - `verify-attestation.sh` computes the SHA-256 digest of `python.wasm` and
   `python_stdlib.zip`, fetches the public attestation bundle for each digest
   from the GitHub attestations API, and runs `gh attestation verify --bundle`
   with `--signer-workflow goccy/python-wasm/.github/workflows/release.yml`.
-- `gen-python.sh` translates `python.wasm` with wasm2cs at the tag the
-  `external/wasm2cs` submodule pins, into `src/PythonWasm2Cs/Generated`.
-- `verify-generated.sh` checks every generated file against the manifest
-  `pythonwasm2cs.sha256`.
+- `gen-python.sh` translates `python.wasm` with wasm2cs at the tag its
+  `external/wasm2cs` submodule pins.
+- `verify-generated.sh` checks every generated file against the manifest.
 
-CI runs all three before the tests and fails when the generated code is not
-the committed code, so pull requests must preserve the attested upstream
-artifacts.
+pythonwasm2cs's CI runs all of these on every push and pull request; this
+repository pins one of its commits.
 
 ## Resource footprint
 
@@ -398,10 +400,11 @@ interpreter's methods; ReadyToRun or NativeAOT removes that.
 
 ## Differences from go-python
 
-- **Where the interpreter lives.** go-python depends on a separate module
-  ([pythonwasm2go](https://github.com/goccy/pythonwasm2go)) for the translated
-  interpreter. Here it is a project of this repository
-  (`src/PythonWasm2Cs`), generated by `scripts/gen-python.sh`.
+- **How the interpreter is referenced.** go-python requires
+  [pythonwasm2go](https://github.com/goccy/pythonwasm2go) as a Go module.
+  [pythonwasm2cs](https://github.com/guitarrapc/pythonwasm2cs) is not a NuGet
+  package yet, so it is a submodule here. It also carries the standard library
+  archive, which go-python keeps in its own repository.
 - **The bridge is written by hand.** go-python vendors the Go bridge that
   wasmify generates (`python_wasm2go.go`). wasmify has no C# generator, so
   `src/CsPython/Instance.cs` calls the module's exports directly, following
@@ -429,45 +432,42 @@ interpreter's methods; ReadyToRun or NativeAOT removes that.
 
 | Path | What it is |
 |---|---|
-| `src/CsPython` | the library: `Python`, `PythonConfig`, the value model, the bridge, `stdlib.zip` |
+| `src/CsPython` | the library: `Python`, `PythonConfig`, the value model, the bridge |
 | `src/CsPython.Cli` | the `cspython` command |
-| `src/PythonWasm2Cs` | CPython translated to C# (`Generated/`, committed) |
 | `tests/CsPython.Tests` | the tests, ported from go-python's, and this page's examples |
 | `bench/CsPython.Bench` | the timings above |
-| `scripts` | generating, verifying, and running CPython's test suite |
-| `external/wasm2cs` | wasm2cs, pinned at a release tag |
+| `scripts` | running CPython's test suite |
+| `external/pythonwasm2cs` | CPython translated to C# and its standard library, with wasm2cs inside it |
 
 ## License
 
-- **The code written in this repository is licensed under [MIT](./LICENSE).**
-  That covers the public API, the bridge, the command, the tests, the
+- **This repository is licensed under [MIT](./LICENSE).** That covers
+  everything in it: the public API, the bridge, the command, the tests, the
   benchmarks and the scripts.
-- **`src/PythonWasm2Cs/Generated` and `src/CsPython/stdlib.zip` are not MIT**:
-  the first is the CPython 3.14.6 interpreter translated into C#, the second a
-  repackaged subset of its standard library. Both are derivative works of
-  [CPython](https://github.com/python/cpython) and keep CPython's own license,
-  the Python Software Foundation License Agreement
-  ([`LICENSE-PSF`](./LICENSE-PSF)). CPython is Copyright (c) 2001-present
-  Python Software Foundation; All Rights Reserved.
-- The translated interpreter is one statically linked module, so it also
-  carries the libraries CPython bundles (Expat, libmpdec, HACL\*) and the C
-  and C++ runtime it was linked with (wasi-libc, musl, LLVM's libc++), and
-  python-wasm's and wasmify's own code. [`THIRD-PARTY.md`](./THIRD-PARTY.md)
-  names each with its license, gives the summary of changes the PSF agreement
-  asks for, and points at the texts in [`licenses/`](./licenses).
+- **The [pythonwasm2cs](https://github.com/guitarrapc/pythonwasm2cs)
+  dependency is not MIT**: it is the CPython 3.14.6 interpreter translated
+  into C#, with a repackaged subset of its standard library. Both are
+  derivative works of [CPython](https://github.com/python/cpython) and are
+  distributed under CPython's own license, the Python Software Foundation
+  License Agreement, in that repository
+  ([`LICENSE`](https://github.com/guitarrapc/pythonwasm2cs/blob/main/LICENSE)).
+  Its
+  [`THIRD-PARTY.md`](https://github.com/guitarrapc/pythonwasm2cs/blob/main/THIRD-PARTY.md)
+  names what else the interpreter carries (the libraries CPython bundles, the
+  C and C++ runtime it is linked with, python-wasm's and wasmify's code).
 
 ### Using cs-python in your own project
 
 - **A program that references `CsPython`** has the translated interpreter and
-  `stdlib.zip` in its output, whether it ships as assemblies or as a NativeAOT
-  binary. The PSF License Agreement is permissive and expressly allows this —
-  it grants the right to "reproduce, analyze, test, perform and/or display
-  publicly, prepare derivative works, distribute, and otherwise use Python ...
-  in any derivative version" (§2), including in commercial and closed-source
-  products, with no copyleft. Your own code keeps its own license and does not
-  inherit CPython's. The condition is attribution: retain CPython's copyright
-  notice and the PSF license. Shipping [`LICENSE-PSF`](./LICENSE-PSF),
-  [`THIRD-PARTY.md`](./THIRD-PARTY.md) and [`licenses/`](./licenses) (or a
+  the standard library archive in its output, whether it ships as assemblies
+  or as a NativeAOT binary. The PSF License Agreement is permissive and
+  expressly allows this — it grants the right to "reproduce, analyze, test,
+  perform and/or display publicly, prepare derivative works, distribute, and
+  otherwise use Python ... in any derivative version" (§2), including in
+  commercial and closed-source products, with no copyleft. Your own code keeps
+  its own license and does not inherit CPython's. The condition is
+  attribution: retain CPython's copyright notice and the PSF license. Shipping
+  pythonwasm2cs's `LICENSE`, `THIRD-PARTY.md` and `licenses/` (or a
   third-party-notices entry carrying them) alongside your binary covers CPython
   and what is linked with it.
 - **Python code you run** on the interpreter, and its output, remain yours.

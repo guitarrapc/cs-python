@@ -4,5 +4,5 @@ obj/
 .vs/
 .idea/
 artifacts/
-# downloaded by scripts/gen-python.sh (src/PythonWasm2Cs/Generated, its output, is committed)
+# what scripts/cpython-tests.sh downloads and writes
 .cache/

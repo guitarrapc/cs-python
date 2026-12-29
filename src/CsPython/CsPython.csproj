@@ -5,8 +5,7 @@
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../PythonWasm2Cs/PythonWasm2Cs.csproj" />
-    <EmbeddedResource Include="stdlib.zip" LogicalName="CsPython.stdlib.zip" />
+    <ProjectReference Include="../../external/pythonwasm2cs/src/PythonWasm2Cs/PythonWasm2Cs.csproj" />
     <InternalsVisibleTo Include="CsPython.Tests" />
   </ItemGroup>
 </Project>

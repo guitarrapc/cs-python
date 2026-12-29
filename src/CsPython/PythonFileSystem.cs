@@ -22,9 +22,7 @@ public static class PythonFileSystem
     private static readonly Lazy<StdlibEntry[]> s_entries = new(LoadEntries);
     private static readonly Lazy<string> s_extracted = new(Extract);
 
-    private static Stream OpenZip() =>
-        typeof(PythonFileSystem).Assembly.GetManifestResourceStream("CsPython.stdlib.zip")
-        ?? throw new InvalidOperationException("python: the embedded standard library is missing");
+    private static Stream OpenZip() => PythonWasm2Cs.PythonStdlib.OpenZip();
 
     private static StdlibEntry[] LoadEntries()
     {

@@ -1,3 +1,4 @@
-[submodule "external/wasm2cs"]
-	path = external/wasm2cs
-	url = https://github.com/guitarrapc/wasm2cs
+[submodule "external/pythonwasm2cs"]
+	path = external/pythonwasm2cs
+	url = https://github.com/guitarrapc/pythonwasm2cs
+	branch = claude/hopeful-goodall-gl14m7
