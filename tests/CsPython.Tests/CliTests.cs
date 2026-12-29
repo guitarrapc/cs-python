@@ -130,10 +130,91 @@ public class CliTests
     }
 
     [Fact]
+    public void DashM()
+    {
+        var (code, output, error) = Run("{\"a\": [1, 2]}", "-m", "json.tool", "--compact");
+        Assert.True(code == 0, error);
+        Assert.Equal("{\"a\":[1,2]}", output.Trim());
+
+        (code, output, error) = Run("", "-m", "timeit", "-n", "1", "-r", "1", "pass");
+        Assert.True(code == 0, error);
+        Assert.Contains("loop", output);
+
+        (code, _, error) = Run("", "-m", "no_such_module");
+        Assert.Equal(1, code);
+        Assert.Contains("No module named no_such_module", error);
+    }
+
+    [Fact]
+    public void DashMArgvAndMainModule()
+    {
+        string dir = Directory.CreateTempSubdirectory("cs-python-cli-").FullName;
+        string before = Environment.CurrentDirectory;
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "mymod.py"), "import sys\nprint(__name__, sys.argv[1:], sys.argv[0].endswith('mymod.py'))\n");
+            File.WriteAllText(Path.Combine(dir, "data.txt"), "relative");
+            Environment.CurrentDirectory = dir;
+            var (code, output, error) = Run("", "-m", "mymod", "a", "b");
+            Assert.True(code == 0, error);
+            Assert.Equal("__main__ ['a', 'b'] True", output.Trim());
+
+            // The program starts in the command's directory: relative paths are the host's.
+            (code, output, error) = Run("", "-c", "import os; print(open('data.txt').read(), os.path.basename(os.getcwd()) == os.path.basename(r'" + dir + "'))");
+            Assert.True(code == 0, error);
+            Assert.Equal("relative True", output.Trim());
+        }
+        finally
+        {
+            Environment.CurrentDirectory = before;
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Theory]
+    [InlineData(new string[0], "['']")]
+    [InlineData(new[] { "-", "x" }, "['-', 'x']")]
+    public void ProgramOnStdin(string[] args, string argv)
+    {
+        var (code, output, error) = Run("import sys\nprint(__name__, sys.argv)\nsys.exit(4)\n", args);
+        Assert.True(code == 4, error);
+        Assert.Equal("__main__ " + argv, output.Trim());
+    }
+
+    [Fact]
+    public void Interactive()
+    {
+        var output = new MemoryStream();
+        var error = new MemoryStream();
+        string session = "x = 20\nx + 1\ndef f(n):\n    return n * 2\n\nf(x)\n1/0\nprint('still here')\n";
+        int code = PythonCli.Run(["python"], new MemoryStream(Encoding.UTF8.GetBytes(session)), output, error, interactive: true);
+        string text = Encoding.UTF8.GetString(output.ToArray()), err = Encoding.UTF8.GetString(error.ToArray());
+        Assert.True(code == 0, err);
+        Assert.Contains(">>> ", text + err);
+        Assert.Contains("21\n", text);
+        Assert.Contains("40\n", text);
+        Assert.Contains("still here", text);
+        Assert.Contains("ZeroDivisionError", err);
+        Assert.Contains("Python 3.14.6", err);
+
+        output = new MemoryStream();
+        code = PythonCli.Run(["python"], new MemoryStream(Encoding.UTF8.GetBytes("import sys\nsys.exit(7)\n")), output, error, interactive: true);
+        Assert.Equal(7, code);
+    }
+
+    [Fact]
+    public void Version()
+    {
+        var (code, output, _) = Run("", "-V");
+        Assert.Equal(0, code);
+        Assert.Equal("Python 3.14.6", output.Trim());
+    }
+
+    [Fact]
     public void UsageErrors()
     {
-        Assert.Equal(2, Run("").Code);
         Assert.Equal(2, Run("", "-c").Code);
+        Assert.Equal(2, Run("", "-m").Code);
         Assert.Equal(2, Run("", "-x").Code);
     }
 }

@@ -5,13 +5,14 @@ namespace CsPython;
 /// <summary>
 /// A <c>python</c>-compatible command on top of the interpreter, as a library: a program embeds
 /// the command by calling <see cref="Run"/> with its own arguments and streams. Supported:
-/// <c>python -c command [args...]</c> and <c>python file.py [args...]</c>, both with
-/// <c>sys.argv</c> set and the code run in the real <c>__main__</c> module. Module mode
-/// (<c>-m</c>) and the interactive mode are usage errors.
+/// <c>python -c command [args...]</c>, <c>python -m module [args...]</c>,
+/// <c>python file.py [args...]</c>, a program on standard input (no argument, or <c>-</c>), the
+/// interactive mode and <c>-V</c>, each with <c>sys.argv</c> set and the code run in the real
+/// <c>__main__</c> module.
 /// </summary>
 public static class PythonCli
 {
-    private const string Usage = "usage: python [-c cmd | file] [arg] ...";
+    private const string Usage = "usage: python [-V] [-c cmd | -m mod | file | -] [arg] ...";
 
     /// <summary>
     /// The configuration the command starts from: the host's file system with the embedded
@@ -37,7 +38,16 @@ public static class PythonCli
     /// <param name="stdout">Receives the program's standard output as it is produced.</param>
     /// <param name="stderr">Receives the program's standard error, and the command's own messages.</param>
     /// <remarks>Nothing is written to the host process's own streams, so the command can run inside another program.</remarks>
-    public static int Run(IReadOnlyList<string> args, Stream stdin, Stream stdout, Stream stderr)
+    public static int Run(IReadOnlyList<string> args, Stream stdin, Stream stdout, Stream stderr) =>
+        Run(args, stdin, stdout, stderr, interactive: false);
+
+    /// <summary>
+    /// <see cref="Run(IReadOnlyList{string}, Stream, Stream, Stream)"/>, saying whether
+    /// <paramref name="stdin"/> is a terminal: with no command, module or file, <c>python</c>
+    /// then prompts for statements and runs them one by one (the interactive mode), instead of
+    /// reading the whole of it as one program.
+    /// </summary>
+    public static int Run(IReadOnlyList<string> args, Stream stdin, Stream stdout, Stream stderr, bool interactive)
     {
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(stdin);
@@ -48,6 +58,12 @@ public static class PythonCli
         {
             Write(stderr, $"python: {problem}\n{Usage}\n");
             return 2;
+        }
+
+        if (inv.Version)
+        {
+            Write(stdout, $"Python {PythonWasm2Cs.PythonStdlib.PythonVersion}\n");
+            return 0;
         }
 
         // File mode: a missing file is reported as CPython reports it (exit 2), before an
@@ -92,8 +108,21 @@ public static class PythonCli
         {
             try
             {
+                // The program starts in the directory the command was started in, as a python
+                // process does, so that its relative paths are the host's.
+                try
+                {
+                    python.Import("os").CallMethod("chdir", PythonFileSystem.GuestPath(Environment.CurrentDirectory));
+                }
+                catch (Exception e) when (e is PythonError or ArgumentException)
+                {
+                    // A directory the guest cannot name (a UNC path) or enter: it stays at the root.
+                }
                 if (inv.File != null) python.RunFile(inv.File, inv.Args);
-                else RunCommand(python, inv.Command!, inv.Args);
+                else if (inv.Module != null) RunModule(python, inv.Module, inv.Args);
+                else if (inv.Command != null) RunCommand(python, inv.Command, "<string>", "-c", inv.Args);
+                else if (interactive) Interact(python, inv.Args);
+                else RunCommand(python, new StreamReader(stdin, new UTF8Encoding(false)).ReadToEnd(), "<stdin>", inv.Stdin!, inv.Args);
                 return 0;
             }
             catch (Exception e)
@@ -113,18 +142,58 @@ public static class PythonCli
     /// command runs in <c>__main__</c> through <c>builtins.exec</c>, so its output goes to the
     /// configured stdout instead of being captured.
     /// </summary>
-    private static void RunCommand(Python p, string command, IReadOnlyList<string> args)
+    private static void RunCommand(Python p, string command, string filename, string argv0, IReadOnlyList<string> args)
     {
-        var argv = new Value[args.Count + 1];
-        argv[0] = Value.Of("-c");
-        for (int i = 0; i < args.Count; i++) argv[i + 1] = Value.Of(args[i]);
-        p.Import("sys").SetAttr("argv", p.NewList(argv));
+        SetArgv(p, argv0, args);
         Value globals = p.Import("__main__").Attr("__dict__");
         var builtins = p.Import("builtins");
-        Value code = builtins.CallMethod("compile", command, "<string>", "exec");
+        Value code = builtins.CallMethod("compile", command, filename, "exec");
+        Flushed(p, () => builtins.CallMethod("exec", code, globals));
+    }
+
+    /// <summary>
+    /// <c>python -m module args...</c>: the module is found on <c>sys.path</c>, the current
+    /// directory first, and run as <c>__main__</c>, with its file as <c>sys.argv[0]</c>.
+    /// </summary>
+    private static void RunModule(Python p, string module, IReadOnlyList<string> args)
+    {
+        SetArgv(p, "-m", args);
+        var runpy = p.Import("runpy");
+        Flushed(p, () => runpy.CallMethod("_run_module_as_main", module));
+    }
+
+    /// <summary>
+    /// The interactive mode: the <c>code</c> module's console in <c>__main__</c>, which prompts
+    /// on stdout, reads a statement from stdin and prints the value of an expression.
+    /// </summary>
+    private static void Interact(Python p, IReadOnlyList<string> args)
+    {
+        SetArgv(p, "", args);
+        Value globals = p.Import("__main__").Attr("__dict__");
+        var sys = p.Import("sys");
+        string banner = $"Python {((StrValue)sys.Attr("version")).Value} on {((StrValue)sys.Attr("platform")).Value} (cs-python)\n" +
+            "Type \"help\", \"copyright\", \"credits\" or \"license\" for more information.";
+        var code = p.Import("code");
+        Flushed(p, () => code.CallMethod("interact", new Kwarg("banner", banner), new Kwarg("local", globals), new Kwarg("exitmsg", "")));
+    }
+
+    /// <summary><c>sys.argv</c>, and the current directory first on <c>sys.path</c> as <c>python</c> has it.</summary>
+    private static void SetArgv(Python p, string argv0, IReadOnlyList<string> args)
+    {
+        var argv = new Value[args.Count + 1];
+        argv[0] = Value.Of(argv0);
+        for (int i = 0; i < args.Count; i++) argv[i + 1] = Value.Of(args[i]);
+        var sys = p.Import("sys");
+        sys.SetAttr("argv", p.NewList(argv));
+        ((ObjectValue)sys.Attr("path")).CallMethod("insert", 0, "");
+    }
+
+    /// <summary>Runs the program and delivers its buffered output, before its failure is reported.</summary>
+    private static void Flushed(Python p, Action run)
+    {
         try
         {
-            builtins.CallMethod("exec", code, globals);
+            run();
         }
         catch (Exception e) when (e is PythonError or PythonExitException)
         {
@@ -166,7 +235,8 @@ public static class PythonCli
         s.Flush();
     }
 
-    private readonly record struct Invocation(string? Command, string? File, IReadOnlyList<string> Args);
+    /// <summary>What to run: a command, a module, a file, or standard input (<c>Stdin</c> is its <c>sys.argv[0]</c>).</summary>
+    private readonly record struct Invocation(string? Command, string? Module, string? File, string? Stdin, bool Version, IReadOnlyList<string> Args);
 
     /// <summary>The subset of CPython's argument grammar the command takes.</summary>
     private static bool TryParse(IReadOnlyList<string> args, out Invocation inv, out string? problem)
@@ -176,21 +246,41 @@ public static class PythonCli
         string[] rest = [.. args.Skip(1)];
         if (rest.Length == 0)
         {
-            problem = "no command or file given (interactive mode not supported yet)";
-            return false;
+            inv = new Invocation(null, null, null, "", false, []);
         }
-        if (rest[0] == "-c")
+        else if (rest[0] == "-")
+        {
+            inv = new Invocation(null, null, null, "-", false, rest[1..]);
+        }
+        else if (rest[0] is "-V" or "--version")
+        {
+            inv = new Invocation(null, null, null, null, true, []);
+        }
+        else if (rest[0] == "-m")
+        {
+            if (rest.Length < 2)
+            {
+                problem = "argument expected for the -m option";
+                return false;
+            }
+            inv = new Invocation(null, rest[1], null, null, false, rest[2..]);
+        }
+        else if (rest[0].StartsWith("-m", StringComparison.Ordinal))
+        {
+            inv = new Invocation(null, rest[0][2..], null, null, false, rest[1..]);
+        }
+        else if (rest[0] == "-c")
         {
             if (rest.Length < 2)
             {
                 problem = "argument expected for the -c option";
                 return false;
             }
-            inv = new Invocation(rest[1], null, rest[2..]);
+            inv = new Invocation(rest[1], null, null, null, false, rest[2..]);
         }
         else if (rest[0].StartsWith("-c", StringComparison.Ordinal))
         {
-            inv = new Invocation(rest[0][2..], null, rest[1..]);
+            inv = new Invocation(rest[0][2..], null, null, null, false, rest[1..]);
         }
         else if (rest[0].StartsWith('-'))
         {
@@ -199,7 +289,7 @@ public static class PythonCli
         }
         else
         {
-            inv = new Invocation(null, rest[0], rest[1..]);
+            inv = new Invocation(null, null, rest[0], null, false, rest[1..]);
         }
         return true;
     }

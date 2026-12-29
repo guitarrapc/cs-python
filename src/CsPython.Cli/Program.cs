@@ -4,4 +4,4 @@ using CsPython;
 using var stdin = Console.OpenStandardInput();
 using var stdout = Console.OpenStandardOutput();
 using var stderr = Console.OpenStandardError();
-return PythonCli.Run([Environment.GetCommandLineArgs()[0], .. args], stdin, stdout, stderr);
+return PythonCli.Run([Environment.GetCommandLineArgs()[0], .. args], stdin, stdout, stderr, interactive: !Console.IsInputRedirected);

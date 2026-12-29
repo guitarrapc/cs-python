@@ -57,8 +57,9 @@ public sealed class PythonExitException : Exception
 
 /// <summary>
 /// A failure of the host side of the bridge, as opposed to a Python exception: a WebAssembly
-/// trap, an interpreter that did not start, a malformed response. After a trap the instance is
-/// faulted and every later call throws this exception.
+/// trap, an interpreter that did not start, a malformed response. The instance goes on after a
+/// trap; once the interpreter has ended itself (it exited, or a signal ended it) every later
+/// call throws this exception.
 /// </summary>
 public class PythonHostException : Exception
 {

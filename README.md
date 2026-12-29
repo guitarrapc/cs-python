@@ -96,8 +96,9 @@ policy before the guest reaches host resources.
   out-of-bounds access in CPython or in a C extension is a trap, not a write
   into the host's memory.
 - **Python command front-end.** `src/CsPython.Cli` and `PythonCli` provide a
-  Python-like command entry point for `python -c <command>` and
-  `python <file.py> [args...]`.
+  Python-like command entry point: `python -c <command>`, `python -m <module>`,
+  `python <file.py> [args...]`, a program on standard input, and the
+  interactive prompt.
 - **One native binary.** Published with NativeAOT, the command is a single
   14 MB executable with the interpreter and the standard library inside; it
   starts and prints in about 0.1 s.
@@ -118,8 +119,10 @@ directions, C# functions callable from Python, isolated instances, in-memory
 filesystems, filesystem/network/subprocess policy hooks, memory caps, and
 cancellation.
 
-The command front-end currently supports `-c` and script-file execution.
-Interactive REPL mode and `python -m` are not implemented yet.
+The command front-end supports `-c`, `-m`, script files, a program on standard
+input (no argument, or `-`), the interactive prompt (the `code` module's
+console, without line editing) and `-V`. Other `python` options are not
+implemented.
 
 CI builds it, runs the tests and runs the NativeAOT command on Linux (x64 and
 arm64), macOS (arm64) and Windows (x64). The tests that start a host process
@@ -334,6 +337,8 @@ rather than capturing it, and `AddPath` prepends directories to `sys.path`.
 ```sh
 dotnet run -c Release --project src/CsPython.Cli -- -c 'import sys; print(sys.version)'
 dotnet run -c Release --project src/CsPython.Cli -- ./script.py arg1 arg2
+dotnet run -c Release --project src/CsPython.Cli -- -m json.tool data.json
+dotnet run -c Release --project src/CsPython.Cli             # the >>> prompt
 ```
 
 As one native binary:
@@ -439,9 +444,15 @@ interpreter's methods; ReadyToRun or NativeAOT removes that.
   stack (`PythonConfig.StackBytes`), deep enough for CPython's own recursion
   check to raise `RecursionError` first in what was tried. C# functions bound
   into Python run on that thread, with the caller's `ExecutionContext`.
-- **A trap ends the instance.** After a wasm trap, go-python restores the
-  module's globals and goes on; here the instance is marked faulted and every
-  later call throws `PythonHostException`.
+- **The command does more.** go-python's command takes `-c` and a script
+  file. This one also takes `-m`, a program on standard input and the
+  interactive prompt, and starts the program in the directory the command was
+  started in, so relative paths are the host's.
+- **`subprocess` finds a program by name.** The interpreter cannot fork, and
+  its `subprocess` starts a program with `posix_spawn`, which takes a path:
+  `subprocess.run(["uname"])` fails with the standard library as python-wasm
+  ships it. Here a bare name is looked up on `PATH` in the guest's file system
+  first, as a `python` process does.
 - **No `MemoryReserveBytes`.** wasm2cs always reserves the memory's address
   space up front.
 - **Symbolic links on the host filesystem.** A link whose target is an

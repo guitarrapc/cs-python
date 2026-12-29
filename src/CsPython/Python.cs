@@ -98,7 +98,79 @@ public sealed partial class Python : IDisposable
         IWasiFileSystem fs = config.FileSystem ?? PythonFileSystem.NewStdlibMemory();
         string stdlibDir = string.IsNullOrEmpty(config.StdlibDir) ? "/" : config.StdlibDir;
         Raw = new Instance(config, fs, stdlibDir) { UserHandler = HandleUserCallback };
+        if (config.Exec != null)
+        {
+            var setup = Eval(SubprocessSetup);
+            if (setup.Error != null)
+            {
+                Dispose();
+                throw new PythonHostException("python: the subprocess setup failed: " + setup.Error.Message);
+            }
+        }
     }
+
+    /// <summary>
+    /// The interpreter cannot fork: <c>subprocess</c> starts a program with <c>posix_spawn</c>,
+    /// which takes a path, and fails on a bare name (<c>subprocess.run(["uname"])</c>), which a
+    /// python process looks up on <c>PATH</c>. When <c>subprocess</c> is first imported, its
+    /// <c>Popen._execute_child</c> is wrapped to do that lookup. Nothing is imported before.
+    /// </summary>
+    private const string SubprocessSetup = """
+        def _cs_python_setup():
+            import sys
+
+            def patch(module):
+                popen = getattr(module, 'Popen', None)
+                if popen is None or getattr(module, '_can_fork_exec', True):
+                    return
+                inner = popen._execute_child
+
+                def _execute_child(self, args, executable, preexec_fn, close_fds, pass_fds, cwd, env, startupinfo, creationflags, shell, *rest):
+                    if executable is None and not shell:
+                        import os, shutil
+                        first = args if isinstance(args, (str, bytes, os.PathLike)) else (args[0] if args else None)
+                        if first is not None:
+                            name = os.fsdecode(first)
+                            if name and not os.path.dirname(name):
+                                found = shutil.which(name, path=(os.environ if env is None else env).get('PATH'))
+                                if not found:
+                                    import errno
+                                    raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
+                                executable = found
+                    return inner(self, args, executable, preexec_fn, close_fds, pass_fds, cwd, env, startupinfo, creationflags, shell, *rest)
+
+                popen._execute_child = _execute_child
+
+            class Finder:
+                @staticmethod
+                def find_spec(name, path=None, target=None):
+                    if name != 'subprocess':
+                        return None
+                    sys.meta_path.remove(Finder)
+                    import importlib.util
+                    spec = importlib.util.find_spec(name)
+                    if spec is None or spec.loader is None:
+                        return spec
+                    loader = spec.loader
+
+                    class Loader:
+                        def create_module(self, spec):
+                            return loader.create_module(spec)
+
+                        def exec_module(self, module):
+                            spec.loader = loader
+                            module.__loader__ = loader
+                            loader.exec_module(module)
+                            patch(module)
+
+                    spec.loader = Loader()
+                    return spec
+
+            sys.meta_path.insert(0, Finder)
+
+        _cs_python_setup()
+        del _cs_python_setup
+        """;
 
     /// <summary>Starts an interpreter with <paramref name="config"/>; the same as the constructor.</summary>
     public static Python Create(PythonConfig? config = null) => new(config ?? new PythonConfig());
@@ -182,8 +254,10 @@ public sealed partial class Python : IDisposable
         var sys = Import("sys", cancellationToken);
         foreach (string name in (ReadOnlySpan<string>)["stdout", "stderr"])
         {
-            // sys.stdout may be None.
-            if (sys.Attr(name, cancellationToken) is ObjectValue stream) stream.CallMethod("flush", cancellationToken);
+            // sys.stdout may be None, or closed by the program (python -m json.tool closes it).
+            if (sys.Attr(name, cancellationToken) is not ObjectValue stream) continue;
+            if (stream.Attr("closed", cancellationToken) is BoolValue { Value: true }) continue;
+            stream.CallMethod("flush", cancellationToken);
         }
     }
 

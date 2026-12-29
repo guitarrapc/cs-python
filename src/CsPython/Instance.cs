@@ -209,8 +209,8 @@ internal sealed unsafe class Instance : PythonModule.IEnv, PythonModule.IWasmify
         {
             _gate.Wait();
         }
-        // A nested call that trapped left the interpreter in an unknown state: unwind this call too.
-        if (_fault is { } fault) throw new PythonHostException("python: the instance faulted during a nested call", fault);
+        // A nested call in which the interpreter ended itself: unwind this call too.
+        if (_fault is { } fault) throw new PythonHostException("python: the interpreter ended during a nested call", fault);
         if (resp.Length == 0) return 0;
         int p = m.wasm_alloc(resp.Length);
         if (p == 0) throw new WasmTrap("out of guest memory for a host function's result");
@@ -315,10 +315,12 @@ internal sealed unsafe class Instance : PythonModule.IEnv, PythonModule.IWasmify
         }
         catch (Exception e)
         {
-            // Anything else that leaves the guest is a trap (or the guest ending itself): the
-            // interpreter's C state was abandoned mid-call, so the instance is not used again.
+            // Anything else that leaves the guest is a trap, or the guest ending itself. A trap
+            // abandons the guest's frames; with the globals restored the stack they held is
+            // given back and the instance goes on, as go-python's does. An interpreter that
+            // ended itself (exit, a signal) is not used again.
             _m.RestoreGlobals(globals);
-            _fault ??= e;
+            if (e is WasiExitException or WasiSignalException) _fault ??= e;
             throw e switch
             {
                 PythonHostException => e,
@@ -330,7 +332,7 @@ internal sealed unsafe class Instance : PythonModule.IEnv, PythonModule.IWasmify
     }
 
     private static PythonHostException Faulted(Exception fault) =>
-        new("python: the instance is faulted by an earlier trap and cannot be used: " + fault.Message, fault);
+        new("python: the interpreter has ended and the instance cannot be used: " + fault.Message, fault);
 
     private uint AddressOp(int mid)
     {

@@ -159,6 +159,27 @@ public class PythonTests : PythonTestBase
     }
 
     [UnixFact]
+    public void SubprocessFindsABareNameOnPath()
+    {
+        // The interpreter cannot fork, and posix_spawn takes a path: a bare name is looked up on
+        // PATH in the guest's file system, as execvp does for a python process.
+        var host = PythonCli.HostConfig();
+        var p = NewPy(new PythonConfig
+        {
+            FileSystem = host.FileSystem,
+            StdlibDir = host.StdlibDir,
+            Exec = AllowExec,
+            Env = ["PATH=/usr/bin:/bin"],
+        });
+        Assert.Equal("b'hi\\n'", EvalRepr(p, "__import__('subprocess').check_output(['echo', 'hi'])"));
+        Assert.Equal("b'env\\n'", EvalRepr(p, "__import__('subprocess').check_output(['echo', 'env'], env={'PATH': '/bin:/usr/bin'})"));
+        Assert.Equal("'subprocess'", EvalRepr(p, "__import__('subprocess').__spec__.name"));
+        Assert.Equal("False", EvalRepr(p, "'<locals>' in type(__import__('subprocess').__spec__.loader).__qualname__ or '_cs_python_setup' in globals()"));
+        // A name that is nowhere on PATH fails as it does in a python process.
+        Assert.Equal("FileNotFoundError", Assert.IsType<PythonError>(p.Eval("__import__('subprocess').run(['no-such-program-here'])").Error).Type);
+    }
+
+    [UnixFact]
     public void SubprocessExitCode()
     {
         var p = NewPy(new PythonConfig { Exec = AllowExec });
@@ -510,16 +531,38 @@ public class PythonTests : PythonTestBase
     }
 
     [Fact]
-    public void TrapFaultsTheInstance()
+    public void TheInstanceGoesOnAfterATrap()
     {
         var p = NewPy();
-        p.Bind("host_fn", (_, _) => null);
+        MustEval(p, "kept = [1, 2, 3]");
+        // abort() ends in the wasm `unreachable` instruction.
+        for (int i = 0; i < 3; i++)
+        {
+            var e = Assert.Throws<PythonHostException>(() => p.Eval("import os\nos.abort()"));
+            Assert.Contains("unreachable", e.Message);
+            // The frames the trap abandoned are given back: deep calls still fit.
+            MustEval(p, "def down(n): return n if n == 0 else down(n - 1)");
+            Assert.Equal("[1, 2, 3, 0]", EvalRepr(p, "kept + [down(500)]"));
+        }
+
         // An exception that crosses the guest's frames abandons them, as a trap does.
+        p.Bind("host_fn", (_, _) => null);
+        var handler = p.Raw.UserHandler;
         p.Raw.UserHandler = (_, _) => throw new InvalidOperationException("escaped");
-        var e = Assert.Throws<PythonHostException>(() => p.Eval("host_fn()"));
-        Assert.Contains("escaped", e.Message);
+        var escaped = Assert.Throws<PythonHostException>(() => p.Eval("host_fn()"));
+        Assert.Contains("escaped", escaped.Message);
+        p.Raw.UserHandler = handler;
+        MustEval(p, "host_fn()");
+        Assert.Equal("[1, 2, 3]", EvalRepr(p, "kept"));
+    }
+
+    [Fact]
+    public void AnInterpreterThatExitedIsNotUsedAgain()
+    {
+        var p = NewPy();
+        Assert.Throws<PythonExitException>(() => p.Eval("import os\nos._exit(3)"));
         var again = Assert.Throws<PythonHostException>(() => p.Eval("1 + 1"));
-        Assert.Contains("faulted", again.Message);
+        Assert.Contains("ended", again.Message);
         // Another instance is unaffected.
         Assert.Equal("2", EvalRepr(NewPy(), "1 + 1"));
     }
