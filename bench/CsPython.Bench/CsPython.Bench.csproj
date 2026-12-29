@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Timings of the workloads README.md quotes. dotnet run -c Release (JIT), or publish with
+    -r <rid> -p:PublishAot=true for a native binary.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <NoWarn>$(NoWarn);CS8981</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/CsPython/CsPython.csproj" />
+  </ItemGroup>
+  <Import Project="../../external/wasm2cs/src/Wasm2Cs.Runtime/Wasm2Cs.Runtime.Aot.targets" Condition="'$(PublishAot)' == 'true'" />
+</Project>

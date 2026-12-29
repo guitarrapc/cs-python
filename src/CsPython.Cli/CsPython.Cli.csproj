@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The python command: cspython -c <command> | cspython <file.py> [args...], on the host file system.
+    Publish a single native binary with: dotnet publish -c Release -r <rid> -p:PublishAot=true
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!--
+      An assembly cannot be named cspython beside CsPython.dll: assembly names compare without
+      case. The published NativeAOT binary, which stands alone, is renamed to cspython.
+    -->
+    <AssemblyName>CsPython.Cli</AssemblyName>
+    <RootNamespace>CsPython.Cli</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <TieredPGO>true</TieredPGO>
+    <IsAotCompatible>true</IsAotCompatible>
+    <NoWarn>$(NoWarn);CS8981</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CsPython/CsPython.csproj" />
+  </ItemGroup>
+  <Import Project="../../external/wasm2cs/src/Wasm2Cs.Runtime/Wasm2Cs.Runtime.Aot.targets" Condition="'$(PublishAot)' == 'true'" />
+  <Target Name="RenameNativeBinary" AfterTargets="Publish" Condition="'$(PublishAot)' == 'true'">
+    <Move SourceFiles="$(PublishDir)$(AssemblyName)$(NativeBinaryExt)" DestinationFiles="$(PublishDir)cspython$(NativeBinaryExt)" />
+    <Move SourceFiles="$(PublishDir)$(AssemblyName)$(NativeBinaryExt).dbg" DestinationFiles="$(PublishDir)cspython$(NativeBinaryExt).dbg" Condition="Exists('$(PublishDir)$(AssemblyName)$(NativeBinaryExt).dbg')" />
+    <Move SourceFiles="$(PublishDir)$(AssemblyName).pdb" DestinationFiles="$(PublishDir)cspython.pdb" Condition="Exists('$(PublishDir)$(AssemblyName).pdb')" />
+  </Target>
+</Project>
