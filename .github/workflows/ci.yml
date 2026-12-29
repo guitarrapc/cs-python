@@ -37,3 +37,40 @@ jobs:
         run: |
           dotnet publish src/CsPython.Cli -c Release -r linux-x64 -p:PublishAot=true -o artifacts/cspython
           artifacts/cspython/cspython -c 'import sys, json; print(json.dumps({"version": sys.version.split()[0]}))' | tee /dev/stderr | grep -q '"3.14.6"'
+
+  # The same on the other platforms: linux-arm64, macOS (arm64) and Windows (x64).
+  platforms:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04-arm
+            rid: linux-arm64
+          - os: macos-26
+            rid: osx-arm64
+          - os: windows-2025
+            rid: win-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch pythonwasm2cs and wasm2cs (submodules)
+        run: git submodule update --init --recursive --depth 1
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          dotnet-version: "11.0.x"
+      - name: Build
+        run: dotnet build CsPython.slnx -c Release
+      - name: Test
+        run: dotnet test CsPython.slnx -c Release --no-build
+      - name: Publish the command with NativeAOT and run it
+        env:
+          RID: ${{ matrix.rid }}
+        run: |
+          dotnet publish src/CsPython.Cli -c Release -r "$RID" -p:PublishAot=true -o artifacts/cspython
+          artifacts/cspython/cspython -c 'import sys, json; print(json.dumps({"version": sys.version.split()[0]}))' | tee /dev/stderr | grep -q '"3.14.6"'
