@@ -67,8 +67,10 @@ public delegate Value? HostFunction(IReadOnlyList<Value> args, IReadOnlyDictiona
 /// returns to the interpreter loop.
 /// </para>
 /// <para>
-/// A WebAssembly trap during a call throws <see cref="PythonHostException"/> and leaves the
-/// instance faulted: every later call throws.
+/// A WebAssembly trap during a call throws
+/// <see cref="PythonHostException"/>; the instance goes on with what the call left, and
+/// what the call held when it was abandoned is not released: after a trap, prefer a new instance. An
+/// interpreter that ended itself (<c>os._exit</c>, a signal) is not used again: every later call throws.
 /// </para>
 /// <para>
 /// The interpreter's code runs on pooled threads with a large stack
@@ -79,6 +81,8 @@ public delegate Value? HostFunction(IReadOnlyList<Value> args, IReadOnlyDictiona
 public sealed partial class Python : IDisposable
 {
     internal readonly Instance Raw;
+    private readonly IWasiFileSystem _fileSystem;
+    private readonly HashSet<string> _siteDirectories = new(StringComparer.Ordinal);
 
     // The functions bound for Python code, by the id their Python function objects carry.
     private readonly Lock _functionsLock = new();
@@ -97,6 +101,7 @@ public sealed partial class Python : IDisposable
         ArgumentNullException.ThrowIfNull(config);
         IWasiFileSystem fs = config.FileSystem ?? PythonFileSystem.NewStdlibMemory();
         string stdlibDir = string.IsNullOrEmpty(config.StdlibDir) ? "/" : config.StdlibDir;
+        _fileSystem = fs;
         Raw = new Instance(config, fs, stdlibDir) { UserHandler = HandleUserCallback };
         if (config.FileSystem == null && fs is MemoryFileSystem own && PythonFileSystem.WantsStartupBytecode)
         {
@@ -113,6 +118,41 @@ public sealed partial class Python : IDisposable
                 Dispose();
                 throw new PythonHostException("python: the subprocess setup failed: " + setup.Error.Message);
             }
+        }
+    }
+
+    /// <summary>
+    /// Installs a pure-Python wheel (a <c>.whl</c> file, as <see cref="PythonPackages.ResolveAsync"/>
+    /// downloads them) into <paramref name="directory"/> of the instance's file system and puts
+    /// the directory on <c>sys.path</c>: what <c>pip install</c> does, done by the host.
+    /// </summary>
+    /// <param name="wheel">The wheel: a zip archive.</param>
+    /// <param name="directory">
+    /// The guest directory to install to. Null means <see cref="PythonPackages.DefaultSitePackages"/>
+    /// on an in-memory file system; on any other file system the directory must be given (the
+    /// default would be a directory at the root of the host's).
+    /// </param>
+    /// <exception cref="PythonHostException">The wheel is not pure Python (it holds or needs compiled code), or could not be written.</exception>
+    public void InstallWheel(Stream wheel, string? directory = null)
+    {
+        ArgumentNullException.ThrowIfNull(wheel);
+        if (directory == null && _fileSystem is not MemoryFileSystem)
+            throw new ArgumentException("the instance is not on an in-memory file system: say which directory to install to", nameof(directory));
+        directory ??= PythonPackages.DefaultSitePackages;
+        PythonPackages.InstallWheel(wheel, _fileSystem, directory);
+        string path = "/" + directory.Trim('/');
+        if (_siteDirectories.Add(path)) AddPath(path);
+        Eval("import importlib\nimportlib.invalidate_caches()").ThrowIfError();
+    }
+
+    /// <summary>Installs each of <paramref name="wheels"/> (<see cref="InstallWheel(Stream, string?)"/>).</summary>
+    public void InstallWheels(IEnumerable<PythonWheel> wheels, string? directory = null)
+    {
+        ArgumentNullException.ThrowIfNull(wheels);
+        foreach (var w in wheels)
+        {
+            using var s = new MemoryStream(w.Data, writable: false);
+            InstallWheel(s, directory);
         }
     }
 

@@ -79,6 +79,9 @@ public static class PythonCli
             inv = inv with { File = PythonFileSystem.GuestPath(full) };
         }
 
+        // pip cannot run in the interpreter; its install of pure-Python wheels is done here.
+        if (inv.Module == "pip") return Pip(inv.Args, stdout, stderr);
+
         Python python;
         try
         {
@@ -118,6 +121,7 @@ public static class PythonCli
                 {
                     // A directory the guest cannot name (a UNC path) or enter: it stays at the root.
                 }
+                if (Directory.Exists(SitePackages)) python.AddPath(PythonFileSystem.GuestPath(SitePackages));
                 if (inv.File != null) python.RunFile(inv.File, inv.Args);
                 else if (inv.Module != null) RunModule(python, inv.Module, inv.Args);
                 else if (inv.Command != null) RunCommand(python, inv.Command, "<string>", "-c", inv.Args);
@@ -134,6 +138,78 @@ public static class PythonCli
                 stdout.Flush();
                 stderr.Flush();
             }
+        }
+    }
+
+    /// <summary>
+    /// Where <c>-m pip install</c> puts packages without <c>--target</c>, and what the command adds
+    /// to <c>sys.path</c> when it exists: <c>CSPYTHON_SITE_PACKAGES</c>, or
+    /// <c>cspython/site-packages</c> under the user's local application data.
+    /// </summary>
+    public static string SitePackages =>
+        Environment.GetEnvironmentVariable("CSPYTHON_SITE_PACKAGES") is { Length: > 0 } dir ? Path.GetFullPath(dir)
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify), "cspython", "site-packages");
+
+    /// <summary>
+    /// <c>python -m pip install [-t dir] [-r file] requirement...</c>, by the host
+    /// (<see cref="PythonPackages"/>): pure-Python wheels from PyPI, with what they require.
+    /// </summary>
+    private static int Pip(IReadOnlyList<string> args, Stream stdout, Stream stderr)
+    {
+        const string usage = "usage: python -m pip install [-t <dir>] [-r <requirements file>] <requirement>...\n" +
+            "Only install is implemented, for pure-Python wheels: the interpreter loads no compiled extension module.\n";
+        if (args.Count == 0 || args[0] != "install")
+        {
+            Write(stderr, usage);
+            return 2;
+        }
+        string target = SitePackages;
+        var requirements = new List<string>();
+        try
+        {
+            for (int i = 1; i < args.Count; i++)
+            {
+                string a = args[i];
+                if (a is "-t" or "--target" && i + 1 < args.Count) target = Path.GetFullPath(args[++i]);
+                else if (a.StartsWith("--target=", StringComparison.Ordinal)) target = Path.GetFullPath(a["--target=".Length..]);
+                else if (a is "-r" or "--requirement" && i + 1 < args.Count)
+                {
+                    foreach (string line in File.ReadLines(args[++i]))
+                    {
+                        string r = line.Split(" #")[0].Trim();
+                        if (r.Length > 0 && r[0] != '#' && r[0] != '-') requirements.Add(r);
+                    }
+                }
+                else if (a.StartsWith('-'))
+                {
+                    Write(stderr, $"python: pip option {a} is not implemented\n{usage}");
+                    return 2;
+                }
+                else requirements.Add(a);
+            }
+            if (requirements.Count == 0)
+            {
+                Write(stderr, usage);
+                return 2;
+            }
+            var wheels = PythonPackages.ResolveAsync(requirements).GetAwaiter().GetResult();
+            foreach (var w in wheels)
+            {
+                using var s = new MemoryStream(w.Data, writable: false);
+                PythonPackages.InstallWheel(s, target);
+            }
+            Write(stdout, $"Successfully installed {string.Join(' ', wheels.Select(w => w.Name + "-" + w.Version))}\nin {target}\n");
+            return 0;
+        }
+        catch (Exception e) when (e is PythonHostException or HttpRequestException or IOException or UnauthorizedAccessException or TaskCanceledException)
+        {
+            Write(stderr, (e is PythonHostException ? "" : "python: pip install failed: ") + e.Message + "\n");
+            return 1;
+        }
+        finally
+        {
+            stdout.Flush();
+            stderr.Flush();
         }
     }
 

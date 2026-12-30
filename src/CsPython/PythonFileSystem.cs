@@ -24,6 +24,22 @@ public static class PythonFileSystem
 
     private static Stream OpenZip() => PythonWasm2Cs.PythonStdlib.OpenZip();
 
+    // The build's configuration, which sysconfig imports by this name: python.wasm's build makes
+    // it and the library archive does not carry it, so sysconfig.get_config_var (and zoneinfo,
+    // which asks it for TZPATH) failed on the import. The values a build for WASI has.
+    private const string SysconfigDataName = "_sysconfigdata__wasi_wasm32-wasi.py";
+    private const string SysconfigData = """
+        # Supplied by cs-python: python.wasm's build configuration, which the library archive leaves out.
+        build_time_vars = {
+            'ABIFLAGS': '', 'CC': 'clang', 'CFLAGS': '', 'CONFIG_ARGS': '', 'EXE': '', 'EXT_SUFFIX': '.cpython-314-wasm32-wasi.so',
+            'HOST_GNU_TYPE': 'wasm32-unknown-wasip1', 'LDFLAGS': '', 'LIBDIR': '/lib', 'MULTIARCH': 'wasm32-wasi',
+            'PY_CFLAGS': '', 'PY_CFLAGS_NODIST': '', 'PY_CORE_CFLAGS': '', 'PY_LDFLAGS_NODIST': '', 'PY_STDMODULE_CFLAGS': '',
+            'Py_DEBUG': 0, 'Py_ENABLE_SHARED': 0, 'Py_GIL_DISABLED': 0, 'SOABI': 'cpython-314-wasm32-wasi', 'TZPATH': '',
+            'VERSION': '3.14', 'abs_builddir': '/', 'exec_prefix': '/', 'prefix': '/', 'srcdir': '/',
+        }
+
+        """;
+
     private static StdlibEntry[] LoadEntries()
     {
         using var zip = new ZipArchive(OpenZip(), ZipArchiveMode.Read);
@@ -40,6 +56,8 @@ public static class PythonFileSystem
             s.ReadExactly(data);
             entries.Add(new StdlibEntry(e.FullName, false, data, e.LastWriteTime));
         }
+        if (!entries.Exists(e => e.Name == SysconfigDataName))
+            entries.Add(new StdlibEntry(SysconfigDataName, false, System.Text.Encoding.UTF8.GetBytes(SysconfigData), entries.Find(e => !e.IsDirectory).Modified));
         return [.. entries];
     }
 
@@ -185,6 +203,8 @@ public static class PythonFileSystem
             using var dst = new FileStream(target, FileMode.Create, FileAccess.Write);
             src.CopyTo(dst);
         }
+        string sysconfig = Path.Combine(dir, SysconfigDataName);
+        if (!File.Exists(sysconfig)) File.WriteAllText(sysconfig, SysconfigData);
         return dir;
     }
 }

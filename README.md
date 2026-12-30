@@ -4,13 +4,13 @@
 [![NuGet](https://img.shields.io/nuget/v/CsPython.svg)](https://www.nuget.org/packages/CsPython)
 
 **CPython in pure C# — embed and run Python anywhere .NET runs. No native
-library, no Python install, one binary with NativeAOT.**
+CPython, no Python install, one binary with NativeAOT.**
 
 `cs-python` runs CPython compiled to WebAssembly and translated to C# by
 [wasm2cs](https://github.com/guitarrapc/wasm2cs), kept in
 [pythonwasm2cs](https://github.com/guitarrapc/pythonwasm2cs). It gives .NET programs a
-real CPython runtime with an embedded standard library, without P/Invoke,
-without a native Python installation, and without shipping a wasm runtime.
+real CPython runtime with an embedded standard library, without a native
+CPython, without a Python installation, and without shipping a wasm runtime.
 
 The library is built for embedding Python safely. A host application can
 create isolated interpreters, decide exactly what each interpreter can see or
@@ -52,12 +52,15 @@ policy before the guest reaches host resources.
 
 ## Features
 
-- **Pure C#, no native library, no wasm runtime.** CPython is compiled to
+- **The interpreter is C#, with no wasm runtime.** CPython is compiled to
   WebAssembly and then translated to C# by
   [wasm2cs](https://github.com/guitarrapc/wasm2cs), in
   [`guitarrapc/pythonwasm2cs`](https://github.com/guitarrapc/pythonwasm2cs).
-  Applications reference a project and build with the .NET SDK; ReadyToRun or
-  NativeAOT compiles the interpreter ahead of time.
+  Applications reference the `CsPython` package and build with the .NET SDK;
+  ReadyToRun or NativeAOT compiles the interpreter ahead of time. The one
+  native part is wasm2cs's helper of a few kilobytes that turns a fault on the
+  guard pages into a trap (Linux and macOS; the package carries it, and a
+  NativeAOT binary links it in).
 - **Real CPython with an embedded standard library.** pythonwasm2cs carries a
   trimmed CPython `Lib/` tree as a resource of its assembly. A default
   `PythonConfig` serves it from a private in-memory filesystem, so a library
@@ -110,7 +113,7 @@ policy before the guest reaches host resources.
 The checked-in upstream artifacts currently track
 [`goccy/python-wasm`](https://github.com/goccy/python-wasm) `v0.3.0`, which
 builds CPython 3.14.6 with the wasmify `v0.6.17` toolchain, translated by
-wasm2cs `v0.23.4`: the NuGet package
+wasm2cs: the NuGet package
 [`PythonWasm2Cs`](https://www.nuget.org/packages/PythonWasm2Cs) `0.1.2`.
 `python.wasm` translates without a change to wasm2cs or to the module.
 
@@ -123,8 +126,8 @@ cancellation.
 
 The command front-end supports `-c`, `-m`, script files, a program on standard
 input (no argument, or `-`), the interactive prompt (the `code` module's
-console, without line editing) and `-V`. Other `python` options are not
-implemented.
+console, without line editing), `-V`, and `-m pip install` for pure-Python
+packages. Other `python` options are not implemented.
 
 CI builds it, runs the tests and runs the NativeAOT command on Linux (x64 and
 arm64), macOS (arm64) and Windows (x64). The tests that start a host process
@@ -299,6 +302,50 @@ catch (PythonExitException e)
 `RunFile` streams output to `PythonConfig.Stdout` / `PythonConfig.Stderr`
 rather than capturing it, and `AddPath` prepends directories to `sys.path`.
 
+### Install packages
+
+The interpreter's modules are the ones compiled into it, so a package installs
+when it is pure Python: a wheel tagged `none-any`. pip itself cannot run in the
+interpreter; the host does its part. `PythonPackages.ResolveAsync` finds the
+wheels of a requirement and of what it requires on PyPI, checks each against
+the index's SHA-256, and `InstallWheels` unpacks them into the instance's file
+system (`/site-packages` of the in-memory one) and puts that on `sys.path`:
+
+```csharp
+var wheels = await PythonPackages.ResolveAsync(["attrs>=23", "python-dateutil"]);
+
+using var p = new Python();
+p.InstallWheels(wheels);
+p.Eval("import attrs, dateutil.parser").ThrowIfError();
+```
+
+The download is the host's, so it needs no network grant for the guest, and
+the wheels can be resolved once and installed into many instances.
+`InstallWheel(stream)` takes a wheel from anywhere else.
+
+The command does the same for `pip install`, into
+`cspython/site-packages` under the user's local application data (or
+`CSPYTHON_SITE_PACKAGES`, or `--target`), which it adds to `sys.path`:
+
+```sh
+cspython -m pip install rich
+cspython -c 'from rich import print; print("[bold]hello[/bold]")'
+```
+
+What does not install, and is refused with a message that says why:
+
+- **Packages with compiled code**: numpy, pandas, pydantic (its core),
+  PyYAML, MarkupSafe and with it Jinja2. A C extension would have to be
+  compiled into `python.wasm` itself; nothing loads one afterwards.
+- **Packages that only ship source** to build.
+
+A pure-Python package can still fail at import when it needs a standard
+module this build of CPython leaves out: `zlib` (and so `gzip` and `zipfile`
+compression), `bz2`, `lzma`, `ssl`, `sqlite3`, `ctypes`, `mmap`, and threads
+that actually start. `requests` installs, for example, but its import needs
+`zlib`. The resolver picks one version per package and does not backtrack:
+pin a version when two requirements disagree.
+
 ### Use the command front-end
 
 ```sh
@@ -351,7 +398,7 @@ The runtime cost is different from a small hand-written interpreter. This
 library embeds a CPython standard library archive and depends on a
 wasm2cs-translated CPython engine, so cold builds and interpreter startup are
 heavier than a typical .NET dependency. In exchange, applications get a
-CPython runtime with no native part, whose host access is mediated through
+CPython runtime that is managed code, whose host access is mediated through
 C#.
 
 For local measurements, run:
@@ -404,6 +451,12 @@ second); ReadyToRun or NativeAOT removes that.
   file. This one also takes `-m`, a program on standard input and the
   interactive prompt, and starts the program in the directory the command was
   started in, so relative paths are the host's.
+- **Pure-Python packages install.** `PythonPackages` and `-m pip install`
+  resolve and unpack wheels on the host. Neither library loads a C extension.
+- **`sysconfig` has its build data.** `python.wasm`'s build generates
+  `_sysconfigdata__wasi_wasm32-wasi`, which the standard library archive does
+  not carry, so `sysconfig.get_config_var` and `zoneinfo` fail to import it.
+  cs-python supplies the module.
 - **`subprocess` finds a program by name.** The interpreter cannot fork, and
   its `subprocess` starts a program with `posix_spawn`, which takes a path:
   `subprocess.run(["uname"])` fails with the standard library as python-wasm
