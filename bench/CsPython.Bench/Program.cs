@@ -37,6 +37,7 @@ p.Eval("def fib(n):\n    return n if n < 2 else fib(n - 1) + fib(n - 2)").ThrowI
     ("fib(28) (recursive calls)", Measure(() => p.Eval("fib(28)").ThrowIfError())),
     ("sum(range(200000)) (loop)", Measure(() => p.Eval("sum(range(200000))").ThrowIfError())),
     ("interpreter startup (new + Dispose)", Measure(() => { using var q = new Python(); })),
+    ("startup and a first Eval", Measure(() => { using var q = new Python(); q.Eval("1").ThrowIfError(); })),
     ("Eval(\"1+1\")", Measure(() => p.Eval("1+1").ThrowIfError())),
 ];
 

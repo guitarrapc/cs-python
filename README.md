@@ -102,7 +102,7 @@ policy before the guest reaches host resources.
   `python -m <module>`, `python <file.py> [args...]` and the interactive
   prompt.
 - **NativeAOT-friendly build.** Because this is plain C#, an embedding
-  application publishes as one native binary: the command is a single 14 MB
+  application publishes as one native binary: the command is a single 16 MB
   executable with the interpreter and the standard library inside.
 
 ## Status
@@ -111,7 +111,7 @@ The checked-in upstream artifacts currently track
 [`goccy/python-wasm`](https://github.com/goccy/python-wasm) `v0.3.0`, which
 builds CPython 3.14.6 with the wasmify `v0.6.17` toolchain, translated by
 wasm2cs `v0.23.4`: the NuGet package
-[`PythonWasm2Cs`](https://www.nuget.org/packages/PythonWasm2Cs) `0.1.1`.
+[`PythonWasm2Cs`](https://www.nuget.org/packages/PythonWasm2Cs) `0.1.2`.
 `python.wasm` translates without a change to wasm2cs or to the module.
 
 The main API supports expression / statement evaluation with persistent
@@ -331,9 +331,9 @@ gh release download v0.1.0 -R guitarrapc/cs-python -p 'CsPython.*.nupkg'
 gh attestation verify CsPython.0.1.0.nupkg -R guitarrapc/cs-python \
   --signer-workflow guitarrapc/cs-python/.github/workflows/ci.yml --source-ref refs/tags/v0.1.0
 
-gh release download v0.1.1 -R guitarrapc/pythonwasm2cs -p 'PythonWasm2Cs.*.nupkg'
-gh attestation verify PythonWasm2Cs.0.1.1.nupkg -R guitarrapc/pythonwasm2cs \
-  --signer-workflow guitarrapc/pythonwasm2cs/.github/workflows/ci.yml --source-ref refs/tags/v0.1.1
+gh release download v0.1.2 -R guitarrapc/pythonwasm2cs -p 'PythonWasm2Cs.*.nupkg'
+gh attestation verify PythonWasm2Cs.0.1.2.nupkg -R guitarrapc/pythonwasm2cs \
+  --signer-workflow guitarrapc/pythonwasm2cs/.github/workflows/ci.yml --source-ref refs/tags/v0.1.2
 ```
 
 nuget.org adds its repository signature to the package it serves, which
@@ -368,16 +368,17 @@ NativeAOT binary on .NET 11, median of 20 runs; go-python `v0.4.0` on Go 1.27,
 
 | workload | cs-python | go-python |
 | --- | ---: | ---: |
-| `fib(28)` (recursive calls) | 79.8 ms | 83.1 ms |
-| `sum(range(200000))` (loop) | 14.2 ms | 10.7 ms |
-| interpreter startup (`new` + `Dispose`) | 28.0 ms | 25.9 ms |
+| `fib(28)` (recursive calls) | 82.7 ms | 87.6 ms |
+| `sum(range(200000))` (loop) | 15.8 ms | 11.5 ms |
+| interpreter startup (`new` + `Dispose`) | 18.2 ms | 30.9 ms |
 
-The two run the same `python.wasm`, and land close to each other. Startup is
-the default `PythonConfig`: the in-memory standard library is inflated once
-per process and each instance is populated from that cache, then CPython
-boots, which is most of the time. Under the JIT the first instance in a
-process also pays for compiling the interpreter's methods (close to a second);
-ReadyToRun or NativeAOT removes that.
+The two run the same `python.wasm`. Startup is the default `PythonConfig`:
+instances share the bytes of the in-memory standard library until one writes
+to a file, and the bytecode of the modules CPython compiles as it starts is
+taken from the first instance and given to the later ones; what remains is
+CPython's own boot. The first instance in a process takes about 55 ms. Under
+the JIT it also pays for compiling the interpreter's methods (close to a
+second); ReadyToRun or NativeAOT removes that.
 
 ## Differences from go-python
 

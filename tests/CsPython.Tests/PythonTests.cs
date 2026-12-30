@@ -629,4 +629,41 @@ public class PythonTests : PythonTestBase
         });
         Assert.Equal("400", EvalRepr(p, "total"));
     }
+
+    /// <summary>
+    /// Instances on the default file system share the library's bytes and the bytecode of the
+    /// modules compiled at start: none sees what another wrote, and a file put in a library
+    /// file's place is what runs.
+    /// </summary>
+    [Fact]
+    public void InstancesShareTheLibraryButNotWhatTheyWrite()
+    {
+        const string pyc = "/encodings/__pycache__/__init__.cpython-314.pyc";
+        using (var first = new Python())
+        {
+            Assert.True(PythonFileSystem.SharedBytecodeFiles > 0);
+            // This instance ruins the bytecode and a library file, in its own file system.
+            MustEval(first, $"open('{pyc}', 'wb').write(b'junk')");
+            MustEval(first, "open('/colorsys.py', 'a').write('\\nMARK = 1\\n')");
+            MustEval(first, "open('/keyword.py', 'w').write('kwlist = []\\n')");
+        }
+
+        using (var second = new Python())
+        {
+            MustEval(second, "import sys, os, ast, encodings, colorsys, keyword");
+            Assert.Equal("True", EvalRepr(second, $"os.path.getsize('{pyc}') > 1000"));
+            Assert.Equal($"'{pyc}'", EvalRepr(second, "encodings.__cached__"));
+            Assert.Equal("[1, 2]", EvalRepr(second, "ast.literal_eval('[1, 2]')"));
+            Assert.Equal("False", EvalRepr(second, "hasattr(colorsys, 'MARK')"));
+            Assert.Equal("True", EvalRepr(second, "'while' in keyword.kwlist"));
+        }
+
+        // A module of the application's in a library module's place is compiled, not taken from the bytecode.
+        var fs = PythonFileSystem.NewStdlibMemory();
+        byte[] source = fs.ReadFile("ast.py")!;
+        fs.AddFile("ast.py", [.. source, .. "\nMARK = 42\n"u8]);
+        using var third = new Python(new PythonConfig { FileSystem = fs });
+        MustEval(third, "import ast");
+        Assert.Equal("42", EvalRepr(third, "ast.MARK"));
+    }
 }

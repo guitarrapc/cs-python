@@ -15,7 +15,7 @@ namespace CsPython;
 /// </remarks>
 public static class PythonFileSystem
 {
-    private readonly record struct StdlibEntry(string Name, bool IsDirectory, byte[] Data);
+    private readonly record struct StdlibEntry(string Name, bool IsDirectory, byte[] Data, DateTimeOffset Modified);
 
     // The zip is inflated once per process: every instance on the default file system needs the
     // whole tree, and filling a file system from the inflated bytes costs a fraction of inflating it.
@@ -32,13 +32,13 @@ public static class PythonFileSystem
         {
             if (e.FullName.EndsWith('/'))
             {
-                entries.Add(new StdlibEntry(e.FullName, true, []));
+                entries.Add(new StdlibEntry(e.FullName, true, [], default));
                 continue;
             }
             using var s = e.Open();
             var data = new byte[e.Length];
             s.ReadExactly(data);
-            entries.Add(new StdlibEntry(e.FullName, false, data));
+            entries.Add(new StdlibEntry(e.FullName, false, data, e.LastWriteTime));
         }
         return [.. entries];
     }
@@ -51,7 +51,8 @@ public static class PythonFileSystem
     /// to back an instance; <see cref="PythonConfig.StdlibDir"/> stays <c>/</c>. It is what a null
     /// <see cref="PythonConfig.FileSystem"/> gets; make one to add files of your own
     /// (<see cref="MemoryFileSystem.AddFile"/>) before the instance starts. Each call returns an
-    /// independent file system with its own copy of every file.
+    /// independent file system: what one instance writes, no other sees (a file's bytes are
+    /// shared until it is first written to).
     /// </summary>
     public static MemoryFileSystem NewStdlibMemory()
     {
@@ -59,9 +60,73 @@ public static class PythonFileSystem
         foreach (var e in s_entries.Value)
         {
             if (e.IsDirectory) fs.AddDirectory(e.Name);
-            else fs.AddFile(e.Name, e.Data);
+            else fs.AddSharedFile(e.Name, e.Data, e.Modified);
         }
+        if (Volatile.Read(ref s_bytecode) is { } bytecode)
+            foreach (var (name, data) in bytecode) fs.AddSharedFile(name, data);
         return fs;
+    }
+
+    // The modules CPython imports from source as it starts (encodings) and at the first Eval (ast)
+    // are compiled by every instance: a third of the start. The first instance on the default
+    // file system leaves their bytecode in __pycache__, taken from there before any code of the
+    // application has run in it, and every later file system starts with it. The bytecode is valid for a source file of
+    // the time and size it records, which is why the library's files have their archive's times
+    // in every file system; a file put in a library file's place has another time, and is compiled.
+    private static (string Name, byte[] Data)[]? s_bytecode;
+    private static int s_bytecodeTries = 4;
+    private static readonly Lock s_bytecodeLock = new();
+
+    /// <summary>The number of bytecode files later file systems start with; 0 before the first instance has started.</summary>
+    internal static int SharedBytecodeFiles => Volatile.Read(ref s_bytecode)?.Length ?? 0;
+
+    /// <summary>Whether <see cref="TakeStartupBytecode"/> still has something to do.</summary>
+    internal static bool WantsStartupBytecode => Volatile.Read(ref s_bytecodeTries) > 0;
+
+    /// <summary>
+    /// Takes the bytecode the interpreter wrote as it started on <paramref name="fs"/>, a file
+    /// system of <see cref="NewStdlibMemory"/> nothing else has written to. Once per process; an
+    /// instance that wrote none (its environment said not to) leaves it to the next few.
+    /// </summary>
+    internal static void TakeStartupBytecode(MemoryFileSystem fs)
+    {
+        if (Volatile.Read(ref s_bytecodeTries) <= 0) return;
+        lock (s_bytecodeLock)
+        {
+            if (s_bytecodeTries <= 0) return;
+            var found = FindBytecode(fs);
+            if (found.Length == 0)
+            {
+                s_bytecodeTries--;
+                return;
+            }
+            Volatile.Write(ref s_bytecode, found);
+            Volatile.Write(ref s_bytecodeTries, 0);
+        }
+    }
+
+    private static (string Name, byte[] Data)[] FindBytecode(MemoryFileSystem fs)
+    {
+        var found = new List<(string, byte[])>();
+        // The archive names files only: the directories are those of the files' names.
+        var dirs = new SortedSet<string>(StringComparer.Ordinal) { "" };
+        foreach (var e in s_entries.Value)
+        {
+            int slash = e.Name.TrimEnd('/').LastIndexOf('/');
+            if (e.IsDirectory) dirs.Add(e.Name.TrimEnd('/') + "/");
+            else if (slash > 0) dirs.Add(e.Name[..(slash + 1)]);
+        }
+        foreach (string dir in dirs)
+        {
+            string cache = dir + "__pycache__";
+            if (fs.ReadDirectory(cache, out var names) != WasiErrno.Success) continue;
+            foreach (var n in names)
+            {
+                if (n.Type != WasiFileType.RegularFile || !n.Name.EndsWith(".pyc", StringComparison.Ordinal)) continue;
+                if (fs.ReadFile(cache + "/" + n.Name) is { } data) found.Add((cache + "/" + n.Name, data));
+            }
+        }
+        return [.. found];
     }
 
     /// <summary>

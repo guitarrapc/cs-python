@@ -98,6 +98,13 @@ public sealed partial class Python : IDisposable
         IWasiFileSystem fs = config.FileSystem ?? PythonFileSystem.NewStdlibMemory();
         string stdlibDir = string.IsNullOrEmpty(config.StdlibDir) ? "/" : config.StdlibDir;
         Raw = new Instance(config, fs, stdlibDir) { UserHandler = HandleUserCallback };
+        if (config.FileSystem == null && fs is MemoryFileSystem own && PythonFileSystem.WantsStartupBytecode)
+        {
+            // The first Eval imports what evaluating needs (ast): done here, on nothing, for its
+            // bytecode to be with what the start left. No instance can tell: seeing takes an Eval.
+            Eval("None");
+            PythonFileSystem.TakeStartupBytecode(own);
+        }
         if (config.Exec != null)
         {
             var setup = Eval(SubprocessSetup);
