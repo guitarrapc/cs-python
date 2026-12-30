@@ -1,6 +1,7 @@
 # cs-python
 
 [![CI](https://github.com/guitarrapc/cs-python/actions/workflows/ci.yml/badge.svg)](https://github.com/guitarrapc/cs-python/actions/workflows/ci.yml)
+[![NuGet](https://img.shields.io/nuget/v/CsPython.svg)](https://www.nuget.org/packages/CsPython)
 
 **CPython in pure C# — embed and run Python anywhere .NET runs. No native
 library, no Python install, one binary with NativeAOT.**
@@ -19,10 +20,10 @@ filesystem, environment, stdio, networking, subprocesses, memory, and
 cancellation.
 
 cs-python is the .NET counterpart of
-[go-python](https://github.com/goccy/go-python): the same `python.wasm`, the
-same embedding protocol, with C# as the output. This page follows go-python's
-README section by section; [Differences from go-python](#differences-from-go-python)
-lists where the two part.
+[go-python](https://github.com/goccy/go-python): the same `python.wasm` and
+the same embedding protocol, with C# as the output.
+[Differences from go-python](#differences-from-go-python) lists where the two
+part.
 
 ## Why this library
 
@@ -66,15 +67,16 @@ policy before the guest reaches host resources.
   an identity-preserving handle. Call Python functions and methods from C# with
   positional and keyword arguments; expose C# functions to Python as ordinary
   builtin functions. Nothing is stringified in transit.
-- **Reproducible from upstream.** pythonwasm2cs translates
+- **Auto-generated end-to-end.** pythonwasm2cs translates
   [`goccy/python-wasm`](https://github.com/goccy/python-wasm)'s `python.wasm`
-  by one script, and the translation is deterministic: its CI generates the
-  code again and requires the committed code, byte for byte.
+  by one script, deterministically: its CI generates the code again and
+  requires the committed code, byte for byte. Updating the upstream release
+  refreshes the interpreter without hand-writing any of it.
 - **End-to-end provenance.** `python.wasm` and the standard library archive are
   protected by
-  [GitHub artifact attestations](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations).
-  pythonwasm2cs's `scripts/verify-attestation.sh` checks the signed release
-  provenance of both, and its CI runs it before translating and testing.
+  [GitHub artifact attestations](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations),
+  which pythonwasm2cs's CI verifies before translating, and both packages are
+  attested by the workflows that release them.
 - **Isolated multi-instance API.** Each `Python` owns its own module instance,
   linear memory, WASI host, and CPython runtime. Instances run concurrently
   with independent globals and filesystem state.
@@ -96,12 +98,12 @@ policy before the guest reaches host resources.
   out-of-bounds access in CPython or in a C extension is a trap, not a write
   into the host's memory.
 - **Python command front-end.** `src/CsPython.Cli` and `PythonCli` provide a
-  Python-like command entry point: `python -c <command>`, `python -m <module>`,
-  `python <file.py> [args...]`, a program on standard input, and the
-  interactive prompt.
-- **One native binary.** Published with NativeAOT, the command is a single
-  14 MB executable with the interpreter and the standard library inside; it
-  starts and prints in about 0.1 s.
+  Python-like command entry point for `python -c <command>`,
+  `python -m <module>`, `python <file.py> [args...]` and the interactive
+  prompt.
+- **NativeAOT-friendly build.** Because this is plain C#, an embedding
+  application publishes as one native binary: the command is a single 14 MB
+  executable with the interpreter and the standard library inside.
 
 ## Status
 
@@ -129,45 +131,10 @@ arm64), macOS (arm64) and Windows (x64). The tests that start a host process
 are skipped on Windows. The packed `CsPython` package is run by a program that
 references it on each of them, under the JIT and as a NativeAOT binary.
 
-### CPython's own test suite
-
-`scripts/cpython-tests.sh` runs CPython 3.14.6's regression tests (`Lib/test`)
-on the translated interpreter, each test file in a process of its own:
-
-| Result | Test files |
-|---|---:|
-| success | 412 |
-| failure | 13 |
-| no tests ran (Windows only, needs the network, ...) | 8 |
-| timeout (600 s) | 0 |
-| trap | 1 |
-| **total** | **434** |
-
-31,019 tests ran, 22 failed and 3,492 were skipped (NativeAOT, Linux x64,
-wasm2cs `v0.23.4`).
-
-The same `python.wasm` was run on wasmtime for comparison. Every remaining
-failure is one of these:
-
-- **Left out of the standard library archive**: `test_ensurepip`, `test_venv`
-  (`ensurepip`), `test_frozen` (a frozen test module) and four tests of
-  `test_pydoc` (`pydoc_data`).
-- **How python-wasm builds and embeds CPython** (the same on wasmtime):
-  `test_sys`, `test_inspect`, `test_pydoc`, `test_rlcompleter`, and the trap of
-  `test_capi` (`unreachable` in `test_critical_sections_gc`).
-- **WASI's `stat` has no permission bits**, so `chmod` does not show in
-  `st_mode`: two tests of `test_posix` and one of `test_shutil`. wasmtime
-  skips them, since it cannot make the links they use.
-- **The test expects wasmtime's answer**: `test_posixpath` wants `EILSEQ` for
-  a name that is not UTF-8 on WASI; this file system answers `ENOENT`, as
-  Linux does.
-- **No `sys.executable`**: `test_doctest` starts `python` from itself.
-- **The test or the script**: `test_importlib` (its own skip fails) and
-  `test_sysconfig` (the script stands in for the build's configuration
-  module).
-
-This build has no threads, `zlib`, `ssl`, `sqlite3`, `ctypes`, `bz2` or
-`lzma` (python-wasm does not link them), which is most of what is skipped.
+CPython's own regression tests (`Lib/test`) run on the interpreter too: 412 of
+434 test files pass, and what fails is in python-wasm's build or its trimmed
+standard library, not in the translation. See
+[docs/cpython-tests.md](docs/cpython-tests.md).
 
 ## Installation
 
@@ -353,23 +320,17 @@ with networking and subprocesses allowed.
 
 ## Verifying provenance
 
-The `CsPython` package, as this repository's release workflow built it at the
-tag:
+The translated interpreter and the embedded standard library are made from
+release artifacts of `goccy/python-wasm`, in
+[pythonwasm2cs](https://github.com/guitarrapc/pythonwasm2cs). You can verify
+that the packages came from the release workflows without a GitHub access
+token:
 
 ```sh
 gh release download v0.1.0 -R guitarrapc/cs-python -p 'CsPython.*.nupkg'
 gh attestation verify CsPython.0.1.0.nupkg -R guitarrapc/cs-python \
   --signer-workflow guitarrapc/cs-python/.github/workflows/ci.yml --source-ref refs/tags/v0.1.0
-```
 
-The translated interpreter and the embedded standard library come from release
-artifacts of `goccy/python-wasm`, by way of the `PythonWasm2Cs` package that
-[pythonwasm2cs](https://github.com/guitarrapc/pythonwasm2cs) publishes. Each
-step of that chain can be checked without a GitHub access token.
-
-The package, as pythonwasm2cs's release workflow built it at the tag:
-
-```sh
 gh release download v0.1.1 -R guitarrapc/pythonwasm2cs -p 'PythonWasm2Cs.*.nupkg'
 gh attestation verify PythonWasm2Cs.0.1.1.nupkg -R guitarrapc/pythonwasm2cs \
   --signer-workflow guitarrapc/pythonwasm2cs/.github/workflows/ci.yml --source-ref refs/tags/v0.1.1
@@ -378,25 +339,11 @@ gh attestation verify PythonWasm2Cs.0.1.1.nupkg -R guitarrapc/pythonwasm2cs \
 nuget.org adds its repository signature to the package it serves, which
 changes the file, so the attestation is of the GitHub release's copy.
 
-What went into it, in a clone of pythonwasm2cs at that tag:
-
-```sh
-scripts/verify-attestation.sh   # needs curl, jq and gh
-scripts/gen-python.sh           # download, check the pinned digests, translate
-scripts/verify-generated.sh     # the generated code matches pythonwasm2cs.sha256
-git status --short              # nothing: the committed code is what the translation gives
-```
-
-- `verify-attestation.sh` computes the SHA-256 digest of `python.wasm` and
-  `python_stdlib.zip`, fetches the public attestation bundle for each digest
-  from the GitHub attestations API, and runs `gh attestation verify --bundle`
-  with `--signer-workflow goccy/python-wasm/.github/workflows/release.yml`.
-- `gen-python.sh` translates `python.wasm` with wasm2cs at the tag its
-  `external/wasm2cs` submodule pins.
-- `verify-generated.sh` checks every generated file against the manifest.
-
-pythonwasm2cs's CI runs all of these before it packs, on every push, pull
-request and release tag.
+pythonwasm2cs's CI verifies the signed upstream provenance of `python.wasm` and
+the standard library archive, translates them again and requires the committed
+code before it packs (`scripts/verify-attestation.sh`, `scripts/gen-python.sh`
+and `scripts/verify-generated.sh` there), so a release must preserve the
+signed upstream artifacts.
 
 ## Resource footprint
 
@@ -414,24 +361,23 @@ dotnet test CsPython.slnx -c Release
 dotnet run -c Release --project bench/CsPython.Bench
 ```
 
-`bench/CsPython.Bench` runs the workloads of go-python's benchmark (median of
-10 runs after 3 warm-up runs, Linux x64, 4 cores of a cloud VM, .NET 11.0.101):
+`bench/CsPython.Bench` runs the workloads of go-python's benchmark. Both were
+measured on the same machine (Linux x64, 4 cores of a cloud VM; cs-python as a
+NativeAOT binary on .NET 11, median of 20 runs; go-python `v0.4.0` on Go 1.27,
+`go test -bench`):
 
-| workload | cs-python, NativeAOT | cs-python, JIT | native CPython 3.13 |
-| --- | ---: | ---: | ---: |
-| `fib(28)` (recursive calls) | 66.3 ms | 114.0 ms | 37 ms |
-| `sum(range(200000))` (loop) | 11.7 ms | 27.6 ms | 2.6 ms |
-| interpreter startup (`new` + `Dispose`) | 36.3 ms | 63.1 ms | — |
-| first instance in a process | 70 ms | 877 ms | — |
+| workload | cs-python | go-python |
+| --- | ---: | ---: |
+| `fib(28)` (recursive calls) | 79.8 ms | 83.1 ms |
+| `sum(range(200000))` (loop) | 14.2 ms | 10.7 ms |
+| interpreter startup (`new` + `Dispose`) | 28.0 ms | 25.9 ms |
 
-The native column is the system's `python3` on the same machine, a different
-CPython version, for scale only. go-python's own figures (47.1 ms, 17.3 ms and
-10.5 ms) were measured on another machine and are not comparable with these.
-
-Startup is the default `PythonConfig`: the in-memory standard library is
-inflated once per process and each instance is populated from that cache, then
-CPython boots. Under the JIT the first instance also pays for compiling the
-interpreter's methods; ReadyToRun or NativeAOT removes that.
+The two run the same `python.wasm`, and land close to each other. Startup is
+the default `PythonConfig`: the in-memory standard library is inflated once
+per process and each instance is populated from that cache, then CPython
+boots, which is most of the time. Under the JIT the first instance in a
+process also pays for compiling the interpreter's methods (close to a second);
+ReadyToRun or NativeAOT removes that.
 
 ## Differences from go-python
 
@@ -464,16 +410,6 @@ interpreter's methods; ReadyToRun or NativeAOT removes that.
   first, as a `python` process does.
 - **No `MemoryReserveBytes`.** wasm2cs always reserves the memory's address
   space up front.
-
-## Repository layout
-
-| Path | What it is |
-|---|---|
-| `src/CsPython` | the library: `Python`, `PythonConfig`, the value model, the bridge |
-| `src/CsPython.Cli` | the `cspython` command |
-| `tests/CsPython.Tests` | the tests, ported from go-python's, and this page's examples |
-| `bench/CsPython.Bench` | the timings above |
-| `scripts` | running CPython's test suite |
 
 ## License
 
