@@ -250,6 +250,16 @@ PythonResult res = p.Eval("sum(range(101))").ThrowIfError();
 Console.WriteLine(res.Value.As<IntValue>().ToBigInteger()); // 5050
 ```
 
+Three limits bound what the code can use of the host: `MaxMemoryBytes` for
+memory, a `CancellationToken` for time (see below), and the stack. A script
+that raises `sys.setrecursionlimit` out of reach, or builds an object nested
+millions deep, recurses past what CPython's own check stops; the call then
+ends with a `PythonHostException` ("call stack exhausted") instead of a .NET
+stack overflow, which would end the process. The instance still answers
+afterwards, but what the abandoned call held is not released: dispose it. A
+smaller `StackBytes` reaches that end sooner (filling the default 256 MiB
+takes several seconds). cs-python has had no security audit.
+
 To give the interpreter files of your own, build the filesystem first:
 `PythonFileSystem.NewStdlibMemory()` returns the default in-memory filesystem
 to add to (`AddFile`, `AddDirectory`), `PythonFileSystem.Host()` is the host
@@ -445,8 +455,10 @@ second); ReadyToRun or NativeAOT removes that.
   frames are on the host's stack, and a .NET stack overflow ends the process.
   Every call into an instance therefore runs on a pooled thread with a 256 MiB
   stack (`PythonConfig.StackBytes`), deep enough for CPython's own recursion
-  check to raise `RecursionError` first in what was tried. C# functions bound
-  into Python run on that thread, with the caller's `ExecutionContext`.
+  check to raise `RecursionError` first, and the interpreter is translated
+  with wasm2cs's `--stack-checks`, which turns a recursion that still reaches
+  the end of the stack into a trap. C# functions bound into Python run on that
+  thread, with the caller's `ExecutionContext`.
 - **The command does more.** go-python's command takes `-c` and a script
   file. This one also takes `-m`, a program on standard input and the
   interactive prompt, and starts the program in the directory the command was

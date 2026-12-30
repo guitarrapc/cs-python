@@ -67,7 +67,7 @@ public delegate Value? HostFunction(IReadOnlyList<Value> args, IReadOnlyDictiona
 /// returns to the interpreter loop.
 /// </para>
 /// <para>
-/// A WebAssembly trap during a call throws
+/// A WebAssembly trap during a call (a recursion that exhausts the host's stack is one) throws
 /// <see cref="PythonHostException"/>; the instance goes on with what the call left, and
 /// what the call held when it was abandoned is not released: after a trap, prefer a new instance. An
 /// interpreter that ended itself (<c>os._exit</c>, a signal) is not used again: every later call throws.

@@ -90,9 +90,12 @@ public sealed class PythonConfig
     /// The size of the host stack the interpreter's code runs on; 0, the default, is 256 MiB. The
     /// interpreter's C code keeps its call frames on the host's stack, so every call into an
     /// instance runs on a pooled thread with a stack of this size (the space is reserved, and
-    /// used only as far as the code recurses). Deeply recursive code needs it: when the stack
-    /// runs out before CPython's own recursion check raises <c>RecursionError</c>, the .NET
-    /// runtime ends the process.
+    /// used only as far as the code recurses). Deeply recursive code needs it. When the stack
+    /// runs out before CPython's own recursion check raises <c>RecursionError</c> (a script that
+    /// raised <c>sys.setrecursionlimit</c> out of reach does that), the call ends with a
+    /// <see cref="PythonHostException"/>, "call stack exhausted": the host's process is not ended. The instance still answers, but
+    /// what the abandoned call held is not released (often most of its memory), so dispose it. A smaller stack reaches that point sooner (a recursion that
+    /// fills the default takes several seconds to unwind).
     /// </summary>
     public long StackBytes { get; init; }
 
