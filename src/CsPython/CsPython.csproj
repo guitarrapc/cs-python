@@ -7,7 +7,7 @@
   <ItemGroup>
     <!-- CPython translated to C#, its standard library, and the wasm2cs runtime and WASI
          implementation it runs on (https://github.com/guitarrapc/pythonwasm2cs). -->
-    <PackageReference Include="PythonWasm2Cs" Version="0.1.0" />
+    <PackageReference Include="PythonWasm2Cs" Version="0.1.1" />
     <InternalsVisibleTo Include="CsPython.Tests" />
   </ItemGroup>
 </Project>

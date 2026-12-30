@@ -108,8 +108,8 @@ policy before the guest reaches host resources.
 The checked-in upstream artifacts currently track
 [`goccy/python-wasm`](https://github.com/goccy/python-wasm) `v0.3.0`, which
 builds CPython 3.14.6 with the wasmify `v0.6.17` toolchain, translated by
-wasm2cs `v0.23.2`: the NuGet package
-[`PythonWasm2Cs`](https://www.nuget.org/packages/PythonWasm2Cs) `0.1.0`.
+wasm2cs `v0.23.4`: the NuGet package
+[`PythonWasm2Cs`](https://www.nuget.org/packages/PythonWasm2Cs) `0.1.1`.
 `python.wasm` translates without a change to wasm2cs or to the module.
 
 The main API supports expression / statement evaluation with persistent
@@ -361,9 +361,9 @@ step of that chain can be checked without a GitHub access token.
 The package, as pythonwasm2cs's release workflow built it at the tag:
 
 ```sh
-gh release download v0.1.0 -R guitarrapc/pythonwasm2cs -p 'PythonWasm2Cs.*.nupkg'
-gh attestation verify PythonWasm2Cs.0.1.0.nupkg -R guitarrapc/pythonwasm2cs \
-  --signer-workflow guitarrapc/pythonwasm2cs/.github/workflows/ci.yml --source-ref refs/tags/v0.1.0
+gh release download v0.1.1 -R guitarrapc/pythonwasm2cs -p 'PythonWasm2Cs.*.nupkg'
+gh attestation verify PythonWasm2Cs.0.1.1.nupkg -R guitarrapc/pythonwasm2cs \
+  --signer-workflow guitarrapc/pythonwasm2cs/.github/workflows/ci.yml --source-ref refs/tags/v0.1.1
 ```
 
 nuget.org adds its repository signature to the package it serves, which
@@ -455,10 +455,6 @@ interpreter's methods; ReadyToRun or NativeAOT removes that.
   first, as a `python` process does.
 - **No `MemoryReserveBytes`.** wasm2cs always reserves the memory's address
   space up front.
-- **Symbolic links on the host filesystem.** A link whose target is an
-  absolute path is refused (wasm2cs's rule for links that could leave the
-  directory given), so `/usr/bin/python3 -> /etc/alternatives/python3` does not
-  open.
 
 ## Repository layout
 

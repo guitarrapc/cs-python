@@ -159,6 +159,32 @@ public class PythonTests : PythonTestBase
     }
 
     [UnixFact]
+    public void AbsoluteLinksAndNonBlockingPipes()
+    {
+        // What CPython's os, pathlib and io tests rely on (wasm2cs v0.23.3 and v0.23.4).
+        var host = PythonCli.HostConfig();
+        var p = NewPy(new PythonConfig { FileSystem = host.FileSystem, StdlibDir = host.StdlibDir });
+        string dir = Directory.CreateTempSubdirectory("cs-python-links-").FullName;
+        try
+        {
+            MustEval(p, $"import os\nd = {PyString(PythonFileSystem.GuestPath(dir))}\nopen(d + '/f', 'w').write('data')\nos.symlink(d + '/f', d + '/abs')");
+            Assert.Equal("'data'", EvalRepr(p, "open(d + '/abs').read()"));
+            Assert.Equal("True", EvalRepr(p, "os.path.realpath(d + '/abs') == os.path.realpath(d + '/f')"));
+            // A name that ends in a slash is a directory's: no file is made of it.
+            Assert.Equal("IsADirectoryError", Assert.IsType<PythonError>(p.Eval("open(d + '/new/', 'w')").Error).Type);
+            Assert.False(File.Exists(Path.Combine(dir, "new")));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+
+        MustEval(p, "r, w = os.pipe()\nos.set_blocking(r, False)");
+        Assert.Equal("BlockingIOError", Assert.IsType<PythonError>(p.Eval("os.read(r, 5)").Error).Type);
+        Assert.Equal("b'spam'", EvalRepr(p, "os.write(w, b'spam') and os.read(r, 5)"));
+    }
+
+    [UnixFact]
     public void SubprocessFindsABareNameOnPath()
     {
         // The interpreter cannot fork, and posix_spawn takes a path: a bare name is looked up on
