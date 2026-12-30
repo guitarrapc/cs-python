@@ -135,294 +135,38 @@ on the translated interpreter, each test file in a process of its own:
 
 | Result | Test files |
 |---|---:|
-| success | 408 |
-| failure | 15 |
+| success | 412 |
+| failure | 13 |
 | no tests ran (Windows only, needs the network, ...) | 8 |
-| timeout (600 s) | 2 |
+| timeout (600 s) | 0 |
 | trap | 1 |
 | **total** | **434** |
 
-29,977 tests ran and 3,213 were skipped (NativeAOT, Linux x64, wasm2cs
-`v0.23.2`).
+31,019 tests ran, 22 failed and 3,492 were skipped (NativeAOT, Linux x64,
+wasm2cs `v0.23.4`).
 
-- **Failures**: `test_ensurepip` and `test_venv` (`ensurepip` is left out of
-  the archive), `test_frozen` (a frozen test module is missing),
+The same `python.wasm` was run on wasmtime for comparison. Every remaining
+failure is one of these:
+
+- **Left out of the standard library archive**: `test_ensurepip`, `test_venv`
+  (`ensurepip`), `test_frozen` (a frozen test module) and four tests of
+  `test_pydoc` (`pydoc_data`).
+- **How python-wasm builds and embeds CPython** (the same on wasmtime):
+  `test_sys`, `test_inspect`, `test_pydoc`, `test_rlcompleter`, and the trap of
+  `test_capi` (`unreachable` in `test_critical_sections_gc`).
+- **WASI's `stat` has no permission bits**, so `chmod` does not show in
+  `st_mode`: two tests of `test_posix` and one of `test_shutil`. wasmtime
+  skips them, since it cannot make the links they use.
+- **The test expects wasmtime's answer**: `test_posixpath` wants `EILSEQ` for
+  a name that is not UTF-8 on WASI; this file system answers `ENOENT`, as
+  Linux does.
+- **No `sys.executable`**: `test_doctest` starts `python` from itself.
+- **The test or the script**: `test_importlib` (its own skip fails) and
   `test_sysconfig` (the script stands in for the build's configuration
-  module), and `test_doctest`, `test_importlib`, `test_inspect`,
-  `test_pathlib`, `test_platform`, `test_posix`, `test_posixpath`,
-  `test_pydoc`, `test_rlcompleter`, `test_shutil` and `test_sys`, with 1 to 10
-  failing tests each, not yet looked into.
-- **Timeouts**: `test_io` and `test_os`. Not yet looked into.
-- **Trap**: `test_capi` ends in a wasm trap (`unreachable`). Not yet looked
-  into.
+  module).
 
 This build has no threads, `zlib`, `ssl`, `sqlite3`, `ctypes`, `bz2` or
 `lzma` (python-wasm does not link them), which is most of what is skipped.
-The failures have not been compared with the same `python.wasm` on another
-WebAssembly runtime, so which of them are the translation's and which are the
-WASI build's is not known yet.
-
-## Installation
-
-cs-python itself is not a package yet. Reference the project from source; the
-translated interpreter comes with it as the `PythonWasm2Cs` package:
-
-```sh
-git clone https://github.com/guitarrapc/cs-python
-```
-
-```xml
-<ProjectReference Include="path/to/cs-python/src/CsPython/CsPython.csproj" />
-```
-
-`cs-python` requires the .NET 11 SDK. The first build compiles 25 MB of
-generated C# and takes about a minute.
-
-## Synopsis
-
-### Evaluate Python
-
-```csharp
-using CsPython;
-
-using var p = new Python();
-
-PythonResult res = p.Eval("""
-    import json, math
-    print(json.dumps({"sqrt2": round(math.sqrt(2), 6)}))
-    """);
-if (res.Error is not null)
-{
-    throw res.Error; // PythonError: the uncaught exception
-}
-Console.Write(res.Stdout);
-```
-
-`PythonResult.Value` is the value of the source's last expression statement
-(the REPL's "value of the last line"), `PythonResult.Error` an uncaught
-exception as a `PythonError` (type, message, traceback, and the live exception
-instance), `PythonResult.Stdout` / `PythonResult.Stderr` what the code printed.
-`Eval` itself throws only for a host failure (a wasm trap, a cancellation), as
-`PythonHostException` or `OperationCanceledException`.
-
-### Calling between C# and Python
-
-```csharp
-using var p = new Python();
-
-// C# -> Python: define a function, fetch it as a first-class value, call it.
-// Arguments and results are typed Values; Kwarg passes keyword arguments.
-p.Eval("def add(a, b=0):\n    return a + b");
-var add = p.Eval("add").Value.As<FunctionValue>();
-Value sum = add.Call(40, new Kwarg("b", 2));
-Console.WriteLine(sum.As<IntValue>().ToInt64()); // 42
-
-// Python objects cross as handles, not copies: the same object, its methods,
-// and its state remain live on the C# side.
-p.Eval("class Counter:\n    def __init__(self): self.n = 0\n    def inc(self): self.n += 1\nc = Counter()");
-var obj = p.Eval("c").Value.As<ObjectValue>(); // TypeName == "__main__.Counter"
-obj.CallMethod("inc");                          // mutates the object Python sees
-Console.WriteLine(obj.Equals(p.Eval("c").Value)); // True: same object
-
-// Modules and containers are typed handles too.
-ModuleValue json = p.Import("json");
-DictValue d = p.NewDict(new DictItem("a", 1));
-Value s = json.CallMethod("dumps", d, new Kwarg("sort_keys", true));
-Console.WriteLine(s.As<StrValue>().Value); // {"a": 1}
-
-// Python -> C#: expose a C# function as a Python builtin function.
-p.Bind("cs_upper", (args, kwargs) => args[0].As<StrValue>().Value.ToUpperInvariant());
-Console.WriteLine(p.Eval("cs_upper('hello')").Value.As<StrValue>().Value); // HELLO
-```
-
-Every value crosses the boundary typed, following Python's own data model.
-A `Value` is one of the concrete types: `NoneValue`, `BoolValue`, `IntValue`
-(arbitrary precision — `ToInt64()` or `ToBigInteger()`), `FloatValue`,
-`ComplexValue`, `StrValue`, `BytesValue` cross by value; `ListValue`,
-`TupleValue`, `DictValue`, `SetValue`, `FrozenSetValue`, `FunctionValue`,
-`ClassValue`, `ModuleValue`, and every other object (an instance, an
-exception, a generator, ...) cross as identity-preserving handles that all
-derive from `ObjectValue` — Python's object protocol: `Attr` / `SetAttr`,
-`Item` / `SetItem` / `DelItem`, `Len`, `Contains`, `Call` / `CallMethod`,
-`Str` / `Repr`, `IsInstance`. Inspect a value with a C# `switch` on its type
-(concrete cases first, `ObjectValue` last) or with `As<T>()` when the expected
-type is known; `Kind` reports the runtime kind. C# `bool`, `int`, `long`,
-`BigInteger`, `double`, `Complex`, `string` and `byte[]` convert to a `Value`
-implicitly.
-
-Only exact instances of the immutable built-ins cross by value: an `IntEnum`
-member or a `str` subclass instance keeps its identity and attributes and
-arrives as an object handle. Container subclasses get the container's typed
-handle (an `OrderedDict` is a `DictValue` whose `TypeName` says
-`collections.OrderedDict`). Handles hold the object alive in the interpreter
-until the C# value is garbage collected or the instance is disposed. A C#
-function receives its arguments the same way, returns one `Value` (null is
-`None`), and raises in Python by throwing: a `PythonError` re-raises that
-exact exception instance, any other exception becomes a `RuntimeError`.
-
-### Run agent-generated code in a tighter sandbox
-
-The default `PythonConfig` is already a deny-all sandbox: a private in-memory
-filesystem pre-loaded with the standard library, an empty environment, no
-host stdio, and no networking or subprocess access. Grant only what the code
-needs:
-
-```csharp
-using var p = new Python(new PythonConfig
-{
-    Env = ["APP_MODE=agent"],
-    MaxMemoryBytes = 64 << 20,
-    Resolve = host => host == "api.example.com",
-    Dial = (network, host, ip, port) => host == "api.example.com" && port == 443,
-});
-
-PythonResult res = p.Eval("sum(range(101))").ThrowIfError();
-Console.WriteLine(res.Value.As<IntValue>().ToBigInteger()); // 5050
-```
-
-To give the interpreter files of your own, build the filesystem first:
-`PythonFileSystem.NewStdlibMemory()` returns the default in-memory filesystem
-to add to (`AddFile`, `AddDirectory`), `PythonFileSystem.Host()` is the host
-filesystem (how the command runs) and `PythonFileSystem.HostDirectory(dir)`
-the host filesystem scoped to one directory. With `Host()`, point `StdlibDir`
-at the directory `PythonFileSystem.ExtractStdlib()` returns, as the guest
-names it: `PythonFileSystem.GuestPath(PythonFileSystem.ExtractStdlib())`.
-
-A guest's paths are POSIX paths on every host. On Windows, `Host()` gives the
-guest one directory per drive, named by its letter: `C:\Users\me\data.txt` is
-`/c/Users/me/data.txt` to Python, and `GuestPath` makes that conversion. The
-command does it for the script it is given; paths inside a script are the
-guest's.
-
-### Interrupt a long-running evaluation
-
-Cancel the token. The interpreter is stopped at the next bytecode boundary
-by a host-side memory write (CPython's own eval-breaker mechanism, no guest
-code executed on the busy instance) and the call throws
-`OperationCanceledException`.
-
-```csharp
-using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-try
-{
-    p.Eval("while True:\n    pass", cts.Token);
-}
-catch (OperationCanceledException)
-{
-    // p stays usable
-}
-```
-
-A single long-running C-level operation (`10 ** 10 ** 8`) is not preempted
-until it returns to the interpreter loop.
-
-### Run a script file
-
-```csharp
-try
-{
-    p.RunFile("/app/main.py", ["arg1"]); // as __main__, sys.argv set
-}
-catch (PythonExitException e)
-{
-    Environment.Exit(e.ExitCode); // the script called sys.exit()
-}
-```
-
-`RunFile` streams output to `PythonConfig.Stdout` / `PythonConfig.Stderr`
-rather than capturing it, and `AddPath` prepends directories to `sys.path`.
-
-### Use the command front-end
-
-```sh
-dotnet run -c Release --project src/CsPython.Cli -- -c 'import sys; print(sys.version)'
-dotnet run -c Release --project src/CsPython.Cli -- ./script.py arg1 arg2
-dotnet run -c Release --project src/CsPython.Cli -- -m json.tool data.json
-dotnet run -c Release --project src/CsPython.Cli             # the >>> prompt
-```
-
-As one native binary:
-
-```sh
-dotnet publish src/CsPython.Cli -c Release -r linux-x64 -p:PublishAot=true -o out
-out/cspython -c 'import sys; print(sys.version)'
-```
-
-Like `python`, the command does not sandbox: it runs on the host filesystem
-with networking and subprocesses allowed.
-
-## Verifying provenance
-
-The translated interpreter and the embedded standard library come from release
-artifacts of `goccy/python-wasm`, by way of the `PythonWasm2Cs` package that
-[pythonwasm2cs](https://github.com/guitarrapc/pythonwasm2cs) publishes. Each
-step of that chain can be checked without a GitHub access token.
-
-The package, as pythonwasm2cs's release workflow built it at the tag:
-
-```sh
-gh release download v0.1.1 -R guitarrapc/pythonwasm2cs -p 'PythonWasm2Cs.*.nupkg'
-gh attestation verify PythonWasm2Cs.0.1.1.nupkg -R guitarrapc/pythonwasm2cs \
-  --signer-workflow guitarrapc/pythonwasm2cs/.github/workflows/ci.yml --source-ref refs/tags/v0.1.1
-```
-
-nuget.org adds its repository signature to the package it serves, which
-changes the file, so the attestation is of the GitHub release's copy.
-
-What went into it, in a clone of pythonwasm2cs at that tag:
-
-```sh
-scripts/verify-attestation.sh   # needs curl, jq and gh
-scripts/gen-python.sh           # download, check the pinned digests, translate
-scripts/verify-generated.sh     # the generated code matches pythonwasm2cs.sha256
-git status --short              # nothing: the committed code is what the translation gives
-```
-
-- `verify-attestation.sh` computes the SHA-256 digest of `python.wasm` and
-  `python_stdlib.zip`, fetches the public attestation bundle for each digest
-  from the GitHub attestations API, and runs `gh attestation verify --bundle`
-  with `--signer-workflow goccy/python-wasm/.github/workflows/release.yml`.
-- `gen-python.sh` translates `python.wasm` with wasm2cs at the tag its
-  `external/wasm2cs` submodule pins.
-- `verify-generated.sh` checks every generated file against the manifest.
-
-pythonwasm2cs's CI runs all of these before it packs, on every push, pull
-request and release tag.
-
-## Resource footprint
-
-The runtime cost is different from a small hand-written interpreter. This
-library embeds a CPython standard library archive and depends on a
-wasm2cs-translated CPython engine, so cold builds and interpreter startup are
-heavier than a typical .NET dependency. In exchange, applications get a
-CPython runtime with no native part, whose host access is mediated through
-C#.
-
-For local measurements, run:
-
-```sh
-dotnet test CsPython.slnx -c Release
-dotnet run -c Release --project bench/CsPython.Bench
-```
-
-`bench/CsPython.Bench` runs the workloads of go-python's benchmark (median of
-10 runs after 3 warm-up runs, Linux x64, 4 cores of a cloud VM, .NET 11.0.101):
-
-| workload | cs-python, NativeAOT | cs-python, JIT | native CPython 3.13 |
-| --- | ---: | ---: | ---: |
-| `fib(28)` (recursive calls) | 66.3 ms | 114.0 ms | 37 ms |
-| `sum(range(200000))` (loop) | 11.7 ms | 27.6 ms | 2.6 ms |
-| interpreter startup (`new` + `Dispose`) | 36.3 ms | 63.1 ms | — |
-| first instance in a process | 70 ms | 877 ms | — |
-
-The native column is the system's `python3` on the same machine, a different
-CPython version, for scale only. go-python's own figures (47.1 ms, 17.3 ms and
-10.5 ms) were measured on another machine and are not comparable with these.
-
-Startup is the default `PythonConfig`: the in-memory standard library is
-inflated once per process and each instance is populated from that cache, then
-CPython boots. Under the JIT the first instance also pays for compiling the
-interpreter's methods; ReadyToRun or NativeAOT removes that.
 
 ## Differences from go-python
 
