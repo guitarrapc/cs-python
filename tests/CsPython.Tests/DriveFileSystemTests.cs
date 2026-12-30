@@ -124,12 +124,20 @@ public sealed class DriveFileSystemTests : PythonTestBase
         Assert.True(File.Exists(Path.Combine(_d, "data.txt")));
     }
 
+    /// <summary>
+    /// Copies the extracted standard library, without the bytecode caches: other tests run
+    /// Python on that directory meanwhile and write them.
+    /// </summary>
     private static void CopyDirectory(string from, string to)
     {
         Directory.CreateDirectory(to);
-        foreach (string dir in Directory.GetDirectories(from, "*", SearchOption.AllDirectories))
-            Directory.CreateDirectory(Path.Combine(to, Path.GetRelativePath(from, dir)));
         foreach (string file in Directory.GetFiles(from, "*", SearchOption.AllDirectories))
-            File.Copy(file, Path.Combine(to, Path.GetRelativePath(from, file)));
+        {
+            string relative = Path.GetRelativePath(from, file);
+            if (relative.Contains("__pycache__", StringComparison.Ordinal)) continue;
+            string target = Path.Combine(to, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
     }
 }
