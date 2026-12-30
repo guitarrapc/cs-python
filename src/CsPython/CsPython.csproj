@@ -4,6 +4,24 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
+
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>CsPython</PackageId>
+    <Authors>guitarrapc</Authors>
+    <Description>CPython for .NET without a native library or a WebAssembly runtime: the interpreter is C# (CPython 3.14 translated by wasm2cs, the PythonWasm2Cs package). Evaluate Python, exchange typed values and live object handles, bind C# functions into Python, and run it sandboxed: no file, network or process of the host unless configured.</Description>
+    <!-- This library's own code. The interpreter it depends on (PythonWasm2Cs) keeps CPython's license. -->
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/guitarrapc/cs-python</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/guitarrapc/cs-python</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>python;cpython;interpreter;sandbox;webassembly;wasm2cs</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Include="../../LICENSE" Pack="true" PackagePath="/" />
+  </ItemGroup>
   <ItemGroup>
     <!-- CPython translated to C#, its standard library, and the wasm2cs runtime and WASI
          implementation it runs on (https://github.com/guitarrapc/pythonwasm2cs). -->

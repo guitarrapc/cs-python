@@ -4,7 +4,7 @@ namespace CsPython;
 
 /// <summary>
 /// A <c>python</c>-compatible command on top of the interpreter, as a library: a program embeds
-/// the command by calling <see cref="Run"/> with its own arguments and streams. Supported:
+/// the command by calling <see cref="Run(IReadOnlyList{string}, Stream, Stream, Stream)"/> with its own arguments and streams. Supported:
 /// <c>python -c command [args...]</c>, <c>python -m module [args...]</c>,
 /// <c>python file.py [args...]</c>, a program on standard input (no argument, or <c>-</c>), the
 /// interactive mode and <c>-V</c>, each with <c>sys.argv</c> set and the code run in the real
