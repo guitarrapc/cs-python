@@ -343,7 +343,9 @@ p.Eval("import attrs, dateutil.parser").ThrowIfError();
 
 The download is the host's, so it needs no network grant for the guest, and
 the wheels can be resolved once and installed into many instances.
-`InstallWheel(stream)` takes a wheel from anywhere else.
+`InstallWheel(stream)` takes a wheel from anywhere else. A wheel is held
+in memory while it installs, so one larger than 128 MiB, or that unpacks to
+more than 512 MiB, is refused.
 
 The command does the same for `pip install`, into
 `cspython/site-packages` under the user's local application data (or

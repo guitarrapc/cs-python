@@ -15,6 +15,13 @@ internal static class GuestStack
     /// <summary>The stack a worker gets when the configuration names none.</summary>
     public const int DefaultBytes = 256 << 20;
 
+    /// <summary>
+    /// The smallest stack: the interpreter's stack checks stop a recursion one eighth of the stack
+    /// before its end, and a C# function bound into Python, with the .NET runtime under it, runs
+    /// in what is left. 8 MiB leaves it 1 MiB, the stack an ordinary .NET thread has.
+    /// </summary>
+    public const int MinBytes = 8 << 20;
+
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(30);
 
     [ThreadStatic] private static Worker? t_worker;
@@ -136,7 +143,7 @@ internal static class GuestStack
     public static int Normalize(long configured)
     {
         if (configured <= 0) return DefaultBytes;
-        return (int)Math.Clamp(configured, 1 << 20, int.MaxValue & ~0xFFFF);
+        return (int)Math.Clamp(configured, MinBytes, int.MaxValue & ~0xFFFF);
     }
 
     /// <summary>

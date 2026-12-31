@@ -45,6 +45,31 @@ public sealed class StackTests : PythonTestBase
         Assert.Equal("500", EvalRepr(q, "g(500)"));
     }
 
+    /// <summary>A stack too small for a bound function to run at the end of a recursion is made the minimum.</summary>
+    [Fact]
+    public void ABoundFunctionRunsAtTheEndOfTheSmallestStack()
+    {
+        using var p = new Python(new PythonConfig { StackBytes = 64 << 10 });
+        // A host function that needs half a megabyte of stack, called at the bottom of every recursion.
+        static int Deep(int n)
+        {
+            Span<byte> pad = stackalloc byte[512];
+            pad[0] = (byte)n;
+            return n == 0 ? pad[0] : Deep(n - 1) + pad[n % 512];
+        }
+        p.Bind("deep", (_, _) => new IntValue(Deep(900)));
+        MustEval(p, "import sys\nsys.setrecursionlimit(10**9)\nclass C:\n    def __getattr__(self, name):\n        deep()\n        return getattr(self, name + 'x')");
+        try
+        {
+            Assert.NotNull(p.Eval("C().a").Error);
+        }
+        catch (PythonHostException e)
+        {
+            Assert.Contains("call stack exhausted", e.Message);
+        }
+        Assert.Equal("2", EvalRepr(p, "1 + 1"));
+    }
+
     [Fact]
     public void ADeeplyNestedObjectDoesNotEndTheHost()
     {

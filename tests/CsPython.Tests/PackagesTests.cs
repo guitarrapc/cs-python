@@ -59,6 +59,39 @@ public sealed class PackagesTests : PythonTestBase
     }
 
     [Fact]
+    public void AWheelThatUnpacksTooLargeIsRefused()
+    {
+        // 600 MiB of zeros in a few hundred kilobytes of archive.
+        var ms = new MemoryStream();
+        using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using (var w = new StreamWriter(zip.CreateEntry("bomb-1.0.dist-info/WHEEL").Open())) w.Write("Wheel-Version: 1.0\nTag: py3-none-any\n");
+            byte[] zeros = new byte[1 << 20];
+            for (int f = 0; f < 3; f++)
+            {
+                using var s = zip.CreateEntry($"bomb/zeros{f}.py", CompressionLevel.Fastest).Open();
+                for (int i = 0; i < 200; i++) s.Write(zeros);
+            }
+        }
+        Assert.True(ms.Length < 8 << 20);
+        using var p = new Python();
+        long before = GC.GetTotalMemory(true);
+        var e = Assert.Throws<PythonHostException>(() => p.InstallWheel(new MemoryStream(ms.ToArray())));
+        Assert.Contains("unpacks to more than 512 MiB", e.Message);
+        Assert.Equal("2", EvalRepr(p, "1 + 1"));
+        Assert.True(GC.GetTotalMemory(true) - before < 256L << 20);
+    }
+
+    [Fact]
+    public void ADownloadLargerThanTheLimitIsRefused()
+    {
+        var index = NewIndex();
+        index.Add("huge", "1.0", "py3-none-any");
+        index.Oversize = "huge-1.0-py3-none-any.whl";
+        Assert.Contains("is larger than 128 MiB", Assert.Throws<PythonHostException>(() => Resolve(index, "huge")).Message);
+    }
+
+    [Fact]
     public void AWheelInstallsIntoAHostDirectory()
     {
         string dir = Directory.CreateTempSubdirectory("cs-python-site-").FullName;
@@ -145,6 +178,23 @@ public sealed class PackagesTests : PythonTestBase
         private readonly Dictionary<string, List<(string Version, string File, string Type, string[] Requires)>> _packages = [];
         public List<string> Asked { get; } = [];
 
+        /// <summary>The file served as an endless body that declares no length.</summary>
+        public string? Oversize { get; set; }
+
+        private sealed class Endless : Stream
+        {
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override void Flush() { }
+            public override int Read(byte[] buffer, int offset, int count) { Array.Clear(buffer, offset, count); return count; }
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        }
+
         public void Add(string name, string version, string tag, params string[] requires)
         {
             string file = tag == "sdist" ? $"{name}-{version}.tar.gz" : $"{name.Replace('-', '_')}-{version}-{tag}.whl";
@@ -158,6 +208,7 @@ public sealed class PackagesTests : PythonTestBase
             string path = request.RequestUri!.AbsolutePath;
             Asked.Add(path);
             string[] p = path.Trim('/').Split('/');
+            if (p[0] == "files" && p[1] == Oversize) return Ok(new StreamContent(new Endless()));
             if (p[0] == "files" && _files.TryGetValue(p[1], out var data)) return Ok(new ByteArrayContent(data));
             if (p[0] != "pypi" || !_packages.TryGetValue(p[1], out var versions)) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
             var sb = new StringBuilder("{");

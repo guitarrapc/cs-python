@@ -29,6 +29,15 @@ public static class PythonPackages
     /// <summary>The directory, in an in-memory file system, that <see cref="Python.InstallWheel(Stream, string?)"/> installs to by default.</summary>
     public const string DefaultSitePackages = "/site-packages";
 
+    /// <summary>The largest wheel <see cref="ResolveAsync"/> downloads and the install methods read: 128 MiB.</summary>
+    public const long MaxWheelBytes = 128L << 20;
+
+    /// <summary>The most a wheel may unpack to, all its files together: 512 MiB. A wheel that holds more is refused, and so is one of more than 100,000 files.</summary>
+    public const long MaxUnpackedBytes = 512L << 20;
+
+    private const int MaxWheelFiles = 100_000;
+    private const long MaxIndexBytes = 64L << 20;
+
     // The environment markers of the interpreter (PEP 508).
     private static readonly Dictionary<string, string> s_environment = new(StringComparer.Ordinal)
     {
@@ -105,6 +114,10 @@ public static class PythonPackages
     /// <summary>The files a wheel installs, by their path under site-packages. Refuses a wheel that is not pure Python.</summary>
     private static void Extract(Stream wheel, Action<string, byte[]> write)
     {
+        // What is unpacked is held in memory, so it is bounded: an archive can unpack to a
+        // thousand times its size.
+        if (wheel.CanSeek && wheel.Length - wheel.Position > MaxWheelBytes)
+            throw new PythonHostException($"python: the wheel is larger than {MaxWheelBytes >> 20} MiB");
         ZipArchive zip;
         try
         {
@@ -128,6 +141,14 @@ public static class PythonPackages
             if (tags.Count == 0 || tags.Any(t => !t.EndsWith("-none-any", StringComparison.Ordinal)) || !tags.Any(IsPureTag))
                 throw NotPure(dist, tags.Count == 0 ? "no tag" : string.Join(", ", tags));
 
+            if (zip.Entries.Count > MaxWheelFiles) throw new PythonHostException($"python: the wheel {dist} holds more than {MaxWheelFiles} files");
+            // Refused before a file is written when the sizes the archive declares say so; a
+            // declared size is the archive's word, so what is read is counted as well.
+            long declared = 0;
+            foreach (var e in zip.Entries)
+                if ((declared += e.Length) > MaxUnpackedBytes) throw TooLarge(dist);
+            long unpacked = 0;
+            byte[] buffer = new byte[81920];
             string data = dist + ".data/";
             foreach (var e in zip.Entries)
             {
@@ -146,11 +167,34 @@ public static class PythonPackages
                 if (name.EndsWith(".so", StringComparison.Ordinal) || name.EndsWith(".pyd", StringComparison.Ordinal) || name.EndsWith(".dylib", StringComparison.Ordinal))
                     throw NotPure(dist, "it holds " + name);
                 using var s = e.Open();
-                using var ms = new MemoryStream();
-                s.CopyTo(ms);
+                using var ms = new MemoryStream((int)Math.Min(e.Length, int.MaxValue / 2));
+                for (int n; (n = s.Read(buffer, 0, buffer.Length)) > 0;)
+                {
+                    if ((unpacked += n) > MaxUnpackedBytes) throw TooLarge(dist);
+                    ms.Write(buffer, 0, n);
+                }
                 write(name, ms.ToArray());
             }
         }
+    }
+
+    private static PythonHostException TooLarge(string dist) =>
+        new($"python: the wheel {dist} unpacks to more than {MaxUnpackedBytes >> 20} MiB");
+
+    /// <summary>The body of a response, refused beyond <paramref name="limit"/> bytes whatever length it declares.</summary>
+    private static async Task<byte[]> ReadBoundedAsync(HttpResponseMessage resp, long limit, string url, CancellationToken ct)
+    {
+        if (resp.Content.Headers.ContentLength is { } declared && declared > limit)
+            throw new PythonHostException($"python: {url} is larger than {limit >> 20} MiB");
+        using var body = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var ms = new MemoryStream();
+        byte[] buffer = new byte[81920];
+        for (int n; (n = await body.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0;)
+        {
+            if (ms.Length + n > limit) throw new PythonHostException($"python: {url} is larger than {limit >> 20} MiB");
+            ms.Write(buffer, 0, n);
+        }
+        return ms.ToArray();
     }
 
     private static PythonHostException NotPure(string dist, string why) => new(
@@ -229,10 +273,10 @@ public static class PythonPackages
 
     private static async Task<JsonDocument> GetJsonAsync(HttpClient http, string url, string what, CancellationToken ct)
     {
-        using var resp = await http.GetAsync(url, ct).ConfigureAwait(false);
+        using var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) throw new PythonHostException($"python: {what} was not found on the index ({url})");
         if (!resp.IsSuccessStatusCode) throw new PythonHostException($"python: the index answered {(int)resp.StatusCode} for {url}");
-        return JsonDocument.Parse(await resp.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false));
+        return JsonDocument.Parse(await ReadBoundedAsync(resp, MaxIndexBytes, url, ct).ConfigureAwait(false));
     }
 
     private static async Task<PythonWheel> ChooseAsync(HttpClient http, string index, Requirement req, string by, CancellationToken ct)
@@ -256,7 +300,12 @@ public static class PythonPackages
                 if (f.TryGetProperty("requires_python", out var rp) && rp.ValueKind == JsonValueKind.String && rp.GetString() is { Length: > 0 } needs
                     && !Specifier.ParseAll(needs).All(s => s.Allows(s_environment["python_full_version"]))) continue;
                 string url = f.GetProperty("url").GetString()!;
-                byte[] data = await http.GetByteArrayAsync(url, ct).ConfigureAwait(false);
+                byte[] data;
+                using (var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                {
+                    if (!resp.IsSuccessStatusCode) throw new PythonHostException($"python: the index answered {(int)resp.StatusCode} for {url}");
+                    data = await ReadBoundedAsync(resp, MaxWheelBytes, url, ct).ConfigureAwait(false);
+                }
                 if (f.TryGetProperty("digests", out var d) && d.TryGetProperty("sha256", out var sha) && sha.GetString() is { Length: > 0 } want
                     && !string.Equals(Convert.ToHexString(SHA256.HashData(data)), want, StringComparison.OrdinalIgnoreCase))
                     throw new PythonHostException($"python: {file} does not have the SHA-256 the index gives for it");

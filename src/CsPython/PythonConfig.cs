@@ -107,6 +107,8 @@ public sealed class PythonConfig
     /// <see cref="PythonHostException"/>, "call stack exhausted": the host's process is not ended. The instance still answers, but
     /// what the abandoned call held is not released (often most of its memory), so dispose it. A smaller stack reaches that point sooner (a recursion that
     /// fills the default takes several seconds to unwind).
+    /// A stack smaller than 8 MiB is made 8 MiB: the functions bound into Python run in the
+    /// last eighth of it.
     /// </summary>
     public long StackBytes { get; init; }
 
