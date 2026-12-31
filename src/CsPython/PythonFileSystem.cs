@@ -175,6 +175,12 @@ public static class PythonFileSystem
     public static IWasiFileSystem HostDirectory(string directory) => new HostFileSystem(directory);
 
     /// <summary>
+    /// Where the command mounts the standard library (<see cref="PythonConfig.StdlibFileSystem"/>)
+    /// on the host's file system: a path no host is likely to have.
+    /// </summary>
+    public const string StdlibMount = "/cspython-stdlib";
+
+    /// <summary>
     /// Unpacks the embedded standard library into a new temporary directory, once per process,
     /// and returns its path on the host; later calls return the same path. With <see cref="Host"/>,
     /// pass its <see cref="GuestPath"/> as <see cref="PythonConfig.StdlibDir"/>. The directory is

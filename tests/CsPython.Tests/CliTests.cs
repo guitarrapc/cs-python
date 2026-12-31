@@ -14,6 +14,20 @@ public class CliTests
         return (code, Encoding.UTF8.GetString(output.ToArray()), Encoding.UTF8.GetString(error.ToArray()));
     }
 
+    /// <summary>The command reads the standard library from memory, mounted on the host's file system: it unpacks nothing.</summary>
+    [Fact]
+    public void TheStandardLibraryIsMountedNotUnpacked()
+    {
+        var (code, stdout, stderr) = Run("", "-c",
+            "import os, json, encodings\nprint(json.__file__, os.path.isdir('/cspython-stdlib/encodings'), os.path.exists(os.getcwd()))");
+        Assert.True(code == 0, stderr);
+        Assert.Equal("/cspython-stdlib/json/__init__.py True True", stdout.Trim());
+        var config = PythonCli.HostConfig();
+        Assert.Equal(PythonFileSystem.StdlibMount, config.StdlibDir);
+        Assert.IsType<Wasm2Cs.Wasi.MemoryFileSystem>(config.StdlibFileSystem);
+        Assert.Throws<ArgumentException>(() => new Python(new PythonConfig { StdlibFileSystem = PythonFileSystem.NewStdlibMemory() }));
+    }
+
     [Fact]
     public void DashC()
     {

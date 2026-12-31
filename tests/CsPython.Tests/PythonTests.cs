@@ -163,7 +163,7 @@ public class PythonTests : PythonTestBase
     {
         // What CPython's os, pathlib and io tests rely on (wasm2cs v0.23.3 and v0.23.4).
         var host = PythonCli.HostConfig();
-        var p = NewPy(new PythonConfig { FileSystem = host.FileSystem, StdlibDir = host.StdlibDir });
+        var p = NewPy(new PythonConfig { FileSystem = host.FileSystem, StdlibDir = host.StdlibDir, StdlibFileSystem = host.StdlibFileSystem });
         string dir = Directory.CreateTempSubdirectory("cs-python-links-").FullName;
         try
         {
@@ -193,7 +193,7 @@ public class PythonTests : PythonTestBase
         var p = NewPy(new PythonConfig
         {
             FileSystem = host.FileSystem,
-            StdlibDir = host.StdlibDir,
+            StdlibDir = host.StdlibDir, StdlibFileSystem = host.StdlibFileSystem,
             Exec = AllowExec,
             Env = ["PATH=/usr/bin:/bin"],
         });

@@ -16,13 +16,14 @@ public static class PythonCli
 
     /// <summary>
     /// The configuration the command starts from: the host's file system with the embedded
-    /// standard library extracted onto it, and every capability allowed. <c>python</c> does not
+    /// standard library mounted on it from memory, and every capability allowed. <c>python</c> does not
     /// sandbox, so neither does the command; the library's default configuration refuses these instead.
     /// </summary>
     public static PythonConfig HostConfig() => new()
     {
         FileSystem = PythonFileSystem.Host(),
-        StdlibDir = PythonFileSystem.GuestPath(PythonFileSystem.ExtractStdlib()),
+        StdlibDir = PythonFileSystem.StdlibMount,
+        StdlibFileSystem = PythonFileSystem.NewStdlibMemory(),
         Dial = (_, _, _, _) => true,
         Resolve = _ => true,
         Exec = (_, _) => true,
@@ -92,6 +93,7 @@ public static class PythonCli
             {
                 FileSystem = host.FileSystem,
                 StdlibDir = host.StdlibDir,
+                StdlibFileSystem = host.StdlibFileSystem,
                 Dial = host.Dial,
                 Resolve = host.Resolve,
                 Exec = host.Exec,

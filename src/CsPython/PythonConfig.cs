@@ -37,10 +37,21 @@ public sealed class PythonConfig
     /// standard library (the <c>Lib/</c> tree); it becomes the sole module search path. Null or
     /// empty is <c>/</c>, which is right for the default file system and for
     /// <see cref="PythonFileSystem.NewStdlibMemory"/>. An instance on the host file system
-    /// (<see cref="PythonFileSystem.Host"/>) points this at a host directory, such as the one
+    /// (<see cref="PythonFileSystem.Host"/>) either mounts the library from memory
+    /// (<see cref="StdlibFileSystem"/>) or points this at a host directory, such as the one
     /// <see cref="PythonFileSystem.ExtractStdlib"/> returns.
     /// </summary>
     public string? StdlibDir { get; init; }
+
+    /// <summary>
+    /// A file system that holds the standard library at its root, mounted in the instance at
+    /// <see cref="StdlibDir"/> (an absolute path, which need not exist in <see cref="FileSystem"/>
+    /// and hides what is there if it does). With <see cref="PythonFileSystem.Host"/> and
+    /// <see cref="PythonFileSystem.NewStdlibMemory"/> here, an instance on the host's file system
+    /// reads the library from memory, and nothing is written to the host for it:
+    /// <see cref="PythonFileSystem.StdlibMount"/> is a path for it. Null mounts nothing.
+    /// </summary>
+    public IWasiFileSystem? StdlibFileSystem { get; init; }
 
     /// <summary>
     /// The environment the guest sees (<c>os.environ</c>), as <c>NAME=value</c> strings. Null is an

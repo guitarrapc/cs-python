@@ -264,9 +264,21 @@ To give the interpreter files of your own, build the filesystem first:
 `PythonFileSystem.NewStdlibMemory()` returns the default in-memory filesystem
 to add to (`AddFile`, `AddDirectory`), `PythonFileSystem.Host()` is the host
 filesystem (how the command runs) and `PythonFileSystem.HostDirectory(dir)`
-the host filesystem scoped to one directory. With `Host()`, point `StdlibDir`
-at the directory `PythonFileSystem.ExtractStdlib()` returns, as the guest
-names it: `PythonFileSystem.GuestPath(PythonFileSystem.ExtractStdlib())`.
+the host filesystem scoped to one directory. A host filesystem has no
+standard library, so mount the in-memory one on it, as the command does;
+nothing is written to the host for it:
+
+```csharp
+using var p = new Python(new PythonConfig
+{
+    FileSystem = PythonFileSystem.Host(),
+    StdlibFileSystem = PythonFileSystem.NewStdlibMemory(),
+    StdlibDir = PythonFileSystem.StdlibMount, // "/cspython-stdlib"
+});
+```
+
+`PythonFileSystem.ExtractStdlib()` unpacks the library into a temporary
+directory instead, for a `StdlibDir` that is a real directory of the host.
 
 A guest's paths are POSIX paths on every host. On Windows, `Host()` gives the
 guest one directory per drive, named by its letter: `C:\Users\me\data.txt` is

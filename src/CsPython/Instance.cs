@@ -161,6 +161,14 @@ internal sealed unsafe class Instance : PythonModule.IEnv, PythonModule.IWasmify
     }
 
     /// <summary>The instance's WASI host. Every capability the configuration does not grant is refused.</summary>
+    private static string MountPath(string? stdlibDir)
+    {
+        string path = "/" + (stdlibDir ?? "").Trim('/');
+        if (path == "/" || stdlibDir![0] != '/' || path.Split('/').Any(p => p is "." or ".."))
+            throw new ArgumentException("PythonConfig.StdlibFileSystem is mounted at StdlibDir, which must be an absolute path other than /", nameof(stdlibDir));
+        return path;
+    }
+
     private static WasiPreview1 BuildWasi(PythonConfig config, IWasiFileSystem fileSystem)
     {
         var names = new ResolvedNames();
@@ -174,7 +182,9 @@ internal sealed unsafe class Instance : PythonModule.IEnv, PythonModule.IWasmify
             Stdin = config.Stdin,
             Stdout = config.Stdout,
             Stderr = config.Stderr,
-            Preopens = [new WasiPreopen("/", fileSystem)],
+            Preopens = config.StdlibFileSystem is { } lib
+                ? [new WasiPreopen("/", fileSystem), new WasiPreopen(MountPath(config.StdlibDir), lib)]
+                : [new WasiPreopen("/", fileSystem)],
             AllowConnect = dial == null ? null : ep => ep is IPEndPoint ip && dial("tcp", names.NameOf(ip.Address), ip.Address.ToString(), ip.Port),
             AllowResolve = resolve == null ? null : host => resolve(host),
             AllowCommand = exec == null ? null : c => exec(c.Path, c.Args),
