@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- In your own project: dotnet add package CsPython -->
+    <ProjectReference Include="../../src/CsPython/CsPython.csproj" />
+  </ItemGroup>
+</Project>

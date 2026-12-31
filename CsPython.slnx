@@ -2,6 +2,10 @@
   <Folder Name="/bench/">
     <Project Path="bench/CsPython.Bench/CsPython.Bench.csproj" />
   </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/GameOfLife/GameOfLife.csproj" />
+    <Project Path="samples/Mandelbrot/Mandelbrot.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/CsPython.Cli/CsPython.Cli.csproj" />
     <Project Path="src/CsPython/CsPython.csproj" />

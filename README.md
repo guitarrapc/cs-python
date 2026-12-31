@@ -370,6 +370,13 @@ that actually start. `requests` installs, for example, but its import needs
 `zlib`. The resolver picks one version per package and does not backtrack:
 pin a version when two requirements disagree.
 
+### Samples
+
+[samples/](samples/) has two programs that leave the work to Python: the
+Mandelbrot set from complex numbers and a comprehension, and Conway's Game of
+Life from a set and a `Counter`. Python returns the picture as `bytes`, and C#
+saves it.
+
 ### Use the command front-end
 
 ```sh
