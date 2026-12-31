@@ -105,7 +105,7 @@ policy before the guest reaches host resources.
   `python -m <module>`, `python <file.py> [args...]` and the interactive
   prompt.
 - **NativeAOT-friendly build.** Because this is plain C#, an embedding
-  application publishes as one native binary: the command is a single 16 MB
+  application publishes as one native binary: the command is a single 20 MB
   executable with the interpreter and the standard library inside.
 
 ## Status
@@ -425,9 +425,9 @@ NativeAOT binary on .NET 11, median of 20 runs; go-python `v0.4.0` on Go 1.27,
 
 | workload | cs-python | go-python |
 | --- | ---: | ---: |
-| `fib(28)` (recursive calls) | 82.7 ms | 87.6 ms |
-| `sum(range(200000))` (loop) | 15.8 ms | 11.5 ms |
-| interpreter startup (`new` + `Dispose`) | 18.2 ms | 30.9 ms |
+| `fib(28)` (recursive calls) | 77.7 ms | 83.3 ms |
+| `sum(range(200000))` (loop) | 14.5 ms | 10.7 ms |
+| interpreter startup (`new` + `Dispose`) | 16.8 ms | 27.5 ms |
 
 The two run the same `python.wasm`. Startup is the default `PythonConfig`:
 instances share the bytes of the in-memory standard library until one writes
