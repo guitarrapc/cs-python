@@ -114,7 +114,7 @@ The checked-in upstream artifacts currently track
 [`goccy/python-wasm`](https://github.com/goccy/python-wasm) `v0.3.0`, which
 builds CPython 3.14.6 with the wasmify `v0.6.17` toolchain, translated by
 wasm2cs: the NuGet package
-[`PythonWasm2Cs`](https://www.nuget.org/packages/PythonWasm2Cs) `0.1.2`.
+[`PythonWasm2Cs`](https://www.nuget.org/packages/PythonWasm2Cs) `0.1.3`.
 `python.wasm` translates without a change to wasm2cs or to the module.
 
 The main API supports expression / statement evaluation with persistent
@@ -388,9 +388,9 @@ gh release download v0.1.0 -R guitarrapc/cs-python -p 'CsPython.*.nupkg'
 gh attestation verify CsPython.0.1.0.nupkg -R guitarrapc/cs-python \
   --signer-workflow guitarrapc/cs-python/.github/workflows/ci.yml --source-ref refs/tags/v0.1.0
 
-gh release download v0.1.2 -R guitarrapc/pythonwasm2cs -p 'PythonWasm2Cs.*.nupkg'
-gh attestation verify PythonWasm2Cs.0.1.2.nupkg -R guitarrapc/pythonwasm2cs \
-  --signer-workflow guitarrapc/pythonwasm2cs/.github/workflows/ci.yml --source-ref refs/tags/v0.1.2
+gh release download v0.1.3 -R guitarrapc/pythonwasm2cs -p 'PythonWasm2Cs.*.nupkg'
+gh attestation verify PythonWasm2Cs.0.1.3.nupkg -R guitarrapc/pythonwasm2cs \
+  --signer-workflow guitarrapc/pythonwasm2cs/.github/workflows/ci.yml --source-ref refs/tags/v0.1.3
 ```
 
 nuget.org adds its repository signature to the package it serves, which
